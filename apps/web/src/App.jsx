@@ -73,6 +73,14 @@ function AppContent() {
     setIsCartOpen,
   ] = useState(false);
 
+  
+
+  useEffect(() => {
+    if (typeof window.fbq === "function") {
+      window.fbq("track", "PageView");
+    }
+  }, [location.pathname, location.search]);
+
   // ==========================================
   // CLOSE CART AUTOMATICALLY
   // WHEN USER CHANGES PAGE
