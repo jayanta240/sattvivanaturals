@@ -2,7 +2,6 @@ import Cart from "../models/Cart.js";
 import AbandonedCart from "../models/AbandonedCart.js";
 import Product from "../models/Product.js";
 import Order from "../models/Order.js";
-import Coupon from "../models/Coupon.js";
 import User from "../models/User.js";
 import sendEmail from "../utils/sendEmail.js";
 import razorpay from "../config/razorpay.js";
@@ -10,6 +9,10 @@ import Address from "../models/Address.js";
 import PDFDocument from "pdfkit";
 import Counter from "../models/Counter.js";
 import crypto from "crypto";
+import {
+  buildCheckoutQuote,
+  verifyRazorpayPayment,
+} from "../utils/checkoutPricing.js";
 
 // Validate Indian mobile numbers: exactly 10 digits, starting with 6, 7, 8 or 9.
 const isValidIndianMobile = (phone) => {
@@ -29,6 +32,91 @@ const validateOrderPhoneNumbers = (shippingAddress, billingAddress) => {
   }
 
   return null;
+};
+
+// Atomically reserve stock so concurrent checkouts cannot both buy the last unit.
+// For variant products, product.stock is maintained as the sum of variant stock.
+const reserveInventory = async (item) => {
+  const quantity = Number(item.quantity);
+  const productId = item.productId;
+
+  const result = item.variantId
+    ? await Product.updateOne(
+        {
+          _id: productId,
+          variants: {
+            $elemMatch: {
+              _id: item.variantId,
+              stock: { $gte: quantity },
+            },
+          },
+          stock: { $gte: quantity },
+        },
+        {
+          $inc: {
+            "variants.$.stock": -quantity,
+            stock: -quantity,
+          },
+        }
+      )
+    : await Product.updateOne(
+        {
+          _id: productId,
+          stock: { $gte: quantity },
+        },
+        {
+          $inc: { stock: -quantity },
+        }
+      );
+
+  if (result.modifiedCount !== 1) {
+    throw new Error(
+      item.variantId
+        ? `${item.product?.title || "Product"} variant is out of stock`
+        : `${item.product?.title || "Product"} is out of stock`
+    );
+  }
+
+  return {
+    productId,
+    variantId: item.variantId?.toString() || null,
+    quantity,
+  };
+};
+
+const restoreInventoryReservation = async (reservation) => {
+  if (reservation.variantId) {
+    await Product.updateOne(
+      {
+        _id: reservation.productId,
+        "variants._id": reservation.variantId,
+      },
+      {
+        $inc: {
+          "variants.$.stock": reservation.quantity,
+          stock: reservation.quantity,
+        },
+      }
+    );
+  } else {
+    await Product.updateOne(
+      { _id: reservation.productId },
+      { $inc: { stock: reservation.quantity } }
+    );
+  }
+};
+
+const restoreInventoryReservations = async (reservations) => {
+  for (const reservation of [...reservations].reverse()) {
+    try {
+      await restoreInventoryReservation(reservation);
+    } catch (error) {
+      console.error("INVENTORY ROLLBACK FAILED:", {
+        reservation,
+        message: error.message,
+      });
+    }
+  }
 };
 
 import {
@@ -208,47 +296,40 @@ export const sendReviewEmailManually = async (req, res) => {
 // =====================================================
 
 export const createOrder = async (req, res) => {
-  try {
-    console.log("BODY:", req.body);
+  const inventoryReservations = [];
+  let orderPersisted = false;
 
+  try {
     const {
       shippingAddress,
       billingAddress,
       razorpayOrderId,
       razorpayPaymentId,
+      razorpaySignature,
       paymentMethod,
       guestItems = [],
-      finalAmount,
       couponCode,
-      discount,
     } = req.body;
 
-    // Validate customer phone numbers before processing the order.
     const phoneError = validateOrderPhoneNumbers(
       shippingAddress,
       billingAddress
     );
 
     if (phoneError) {
+      return res.status(400).json({ success: false, message: phoneError });
+    }
+
+    if (!["COD", "ONLINE"].includes(paymentMethod)) {
       return res.status(400).json({
         success: false,
-        message: phoneError,
+        message: "Invalid payment method",
       });
     }
 
-    if (paymentMethod === "COD" && couponCode) {
-      return res.status(400).json({
-        success: false,
-        message: "Coupons are applicable only for prepaid orders.",
-      });
-    }
-
-    // Prevent duplicate ONLINE orders
+    // Idempotency: do not create a second order for an already-used payment.
     if (paymentMethod === "ONLINE" && razorpayPaymentId) {
-      const existingOrder = await Order.findOne({
-        razorpayPaymentId,
-      });
-
+      const existingOrder = await Order.findOne({ razorpayPaymentId });
       if (existingOrder) {
         return res.status(200).json({
           success: true,
@@ -258,168 +339,49 @@ export const createOrder = async (req, res) => {
       }
     }
 
-    // ----- Guest checkout detection
     const userId = req.user?.userId || null;
-
     const isGuestOrder = !userId;
 
-    console.log("CHECKOUT USER ID:", userId);
-    console.log("IS GUEST ORDER:", isGuestOrder);
+    // Recalculate every price and coupon from database records.
+    const quote = await buildCheckoutQuote({
+      userId,
+      guestItems,
+      couponCode,
+      paymentMethod,
+    });
 
-    let sourceItems = [];
-    let cart = null;
-
-    // =========================
-    // LOGGED-IN USER CHECKOUT
-    // =========================
-
-    if (userId) {
-      cart = await Cart.findOne({
-        user: userId,
-      }).populate("items.product");
-
-      if (!cart || cart.items.length === 0) {
-        return res.status(400).json({
-          success: false,
-          message: "Cart is empty",
-        });
-      }
-
-      sourceItems = cart.items.map((item) => ({
-        product: item.product,
-        quantity: item.quantity,
-        size: item.size,
-      }));
-    } else {
-      // =========================
-      // GUEST CHECKOUT
-      // =========================
-
-      if (!Array.isArray(guestItems) || guestItems.length === 0) {
-        return res.status(400).json({
-          success: false,
-          message: "Guest cart items are required",
-        });
-      }
-
-      for (const item of guestItems) {
-        const product = await Product.findById(item.productId);
-
-        if (!product) {
-          return res.status(404).json({
-            success: false,
-            message: "Product not found",
-          });
-        }
-
-        sourceItems.push({
-          product,
-          quantity: Number(item.quantity),
-        });
-      }
-    }
-
-    // =========================
-    // CALCULATE ORDER ITEMS
-    // =========================
-
-    let totalAmount = 0;
-    const orderItems = [];
-
-    for (const item of sourceItems) {
-      const product = item.product;
-      const quantity = Number(item.quantity);
-
-      // Validate quantity
-      if (!Number.isInteger(quantity) || quantity <= 0) {
-        return res.status(400).json({
-          success: false,
-          message: "Invalid quantity",
-        });
-      }
-
-      // Check product
-      if (!product) {
-        return res.status(404).json({
-          success: false,
-          message: "Product not found",
-        });
-      }
-
-      if (product.stock < quantity) {
-        return res.status(400).json({
-          success: false,
-          message: `${product.title} is out of stock`,
-        });
-      }
-
-      product.stock -= quantity;
-      await product.save();
-
-      totalAmount += product.price * quantity;
-
-      // Create order item
-      orderItems.push({
-        product: product._id,
-        quantity,
-        price: product.price,
+    if (paymentMethod === "ONLINE") {
+      await verifyRazorpayPayment({
+        razorpayOrderId,
+        razorpayPaymentId,
+        razorpaySignature,
+        expectedAmount: quote.totalAmount,
       });
     }
 
-    // Revalidate the coupon on the server. Never trust the discount/finalAmount
-    // supplied by the browser because the client can be modified.
-    let appliedDiscount = 0;
+    // Load the cart separately so its abandonment snapshot can be updated
+    // and the live cart can be cleared after successful order creation.
+    const cart = userId ? await Cart.findOne({ user: userId }) : null;
 
-    if (couponCode) {
-      const normalizedCouponCode = String(couponCode).trim().toUpperCase();
-
-      const coupon = await Coupon.findOne({
-        code: normalizedCouponCode,
-        isActive: true,
-      });
-
-      if (!coupon) {
-        return res.status(400).json({
-          success: false,
-          message: "Invalid coupon",
-        });
-      }
-
-      if (coupon.expiryDate && new Date(coupon.expiryDate) < new Date()) {
-        return res.status(400).json({
-          success: false,
-          message: "This coupon has expired",
-        });
-      }
-
-      const minimumAmount = Number(coupon.minimumAmount) || 0;
-
-      if (totalAmount < minimumAmount) {
-        return res.status(400).json({
-          success: false,
-          message: `Minimum order amount is ₹${minimumAmount}`,
-        });
-      }
-
-      const discountValue = Number(coupon.discountValue);
-
-      appliedDiscount =
-        coupon.discountType === "percentage"
-          ? (totalAmount * discountValue) / 100
-          : discountValue;
-
-      appliedDiscount = Math.max(0, Math.min(appliedDiscount, totalAmount));
-
-      totalAmount -= appliedDiscount;
+    // Reserve stock atomically. If order persistence fails, the catch block
+    // restores every reservation made by this request.
+    for (const item of quote.items) {
+      const reservation = await reserveInventory(item);
+      inventoryReservations.push(reservation);
     }
+
+    const orderItems = quote.items.map((item) => ({
+      product: item.productId,
+      quantity: item.quantity,
+      price: item.price,
+      variantId: item.variantId?.toString() || null,
+      variantSize: item.variantSize || "",
+    }));
 
     const counter = await Counter.findByIdAndUpdate(
       "order",
       { $inc: { seq: 1 } },
-      {
-        new: true,
-        upsert: true,
-      }
+      { new: true, upsert: true }
     );
 
     const orderId = generateOrderId(counter.seq);
@@ -429,57 +391,53 @@ export const createOrder = async (req, res) => {
       user: userId,
       isGuestOrder,
       items: orderItems,
-      totalAmount,
-      couponCode,
-      discount: appliedDiscount, // server-calculated, not the client value
+      totalAmount: quote.totalAmount,
+      couponCode: quote.couponCode,
+      discount: quote.discount,
       paymentMethod,
-
       paymentStatus: paymentMethod === "COD" ? "Pending" : "Paid",
-
       refundStatus: "Not Required",
-      razorpayOrderId,
-      razorpayPaymentId,
+      razorpayOrderId: razorpayOrderId || undefined,
+      razorpayPaymentId: razorpayPaymentId || undefined,
       shippingAddress,
       billingAddress,
     });
+    orderPersisted = true;
 
-    // =========================
-    // SAVE ADDRESSES
-    // LOGGED-IN USERS ONLY
-    // =========================
-
+    // Save addresses for registered users.
     if (userId) {
-      // Save shipping address
-      const existingShippingAddress = await Address.findOne({
-        user: userId,
-        fullName: shippingAddress.fullName.trim(),
-        email: shippingAddress.email.trim().toLowerCase(),
-        phone: shippingAddress.phone.trim(),
-        address: shippingAddress.address.trim(),
-        city: shippingAddress.city.trim(),
-        state: shippingAddress.state.trim(),
-        pincode: shippingAddress.pincode.trim(),
-      });
+      const saveAddressIfNew = async (address) => {
+        if (!address) return;
 
-      if (!existingShippingAddress) {
-        await Address.create({
+        const normalized = {
+          fullName: address.fullName.trim(),
+          email: address.email.trim().toLowerCase(),
+          phone: address.phone.trim(),
+          address: address.address.trim(),
+          city: address.city.trim(),
+          state: address.state.trim(),
+          pincode: address.pincode.trim(),
+        };
+
+        const existing = await Address.findOne({
           user: userId,
-          nickname: "Other",
-          fullName: shippingAddress.fullName,
-          email: shippingAddress.email,
-          phone: shippingAddress.phone,
-          address: shippingAddress.address,
-          city: shippingAddress.city,
-          state: shippingAddress.state,
-          pincode: shippingAddress.pincode,
-          isDefault: false,
+          ...normalized,
         });
-      }
 
-      // Check billing address
+        if (!existing) {
+          await Address.create({
+            user: userId,
+            nickname: "Other",
+            ...normalized,
+            isDefault: false,
+          });
+        }
+      };
+
+      await saveAddressIfNew(shippingAddress);
+
       const isSameAddress =
-        shippingAddress?.fullName?.trim() ===
-          billingAddress?.fullName?.trim() &&
+        shippingAddress?.fullName?.trim() === billingAddress?.fullName?.trim() &&
         shippingAddress?.email?.trim()?.toLowerCase() ===
           billingAddress?.email?.trim()?.toLowerCase() &&
         shippingAddress?.phone?.trim() === billingAddress?.phone?.trim() &&
@@ -488,67 +446,23 @@ export const createOrder = async (req, res) => {
         shippingAddress?.state?.trim() === billingAddress?.state?.trim() &&
         shippingAddress?.pincode?.trim() === billingAddress?.pincode?.trim();
 
-      // Save billing address only if different
-      if (!isSameAddress && billingAddress) {
-        const existingBillingAddress = await Address.findOne({
-          user: userId,
-          fullName: billingAddress.fullName.trim(),
-          email: billingAddress.email.trim().toLowerCase(),
-          phone: billingAddress.phone.trim(),
-          address: billingAddress.address.trim(),
-          city: billingAddress.city.trim(),
-          state: billingAddress.state.trim(),
-          pincode: billingAddress.pincode.trim(),
-        });
-
-        if (!existingBillingAddress) {
-          await Address.create({
-            user: userId,
-            nickname: "Other",
-            fullName: billingAddress.fullName,
-            email: billingAddress.email,
-            phone: billingAddress.phone,
-            address: billingAddress.address,
-            city: billingAddress.city,
-            state: billingAddress.state,
-            pincode: billingAddress.pincode,
-            isDefault: false,
-          });
-        }
+      if (!isSameAddress) {
+        await saveAddressIfNew(billingAddress);
       }
     }
 
-    // =========================
-    // CUSTOMER INFORMATION
-    // =========================
-
     const user = userId ? await User.findById(userId) : null;
-
     const customerName = user?.name || shippingAddress.fullName;
-
     const registeredEmail = user?.email?.trim().toLowerCase();
-
     const checkoutEmail = shippingAddress?.email?.trim().toLowerCase();
-
     const recipients = [];
 
-    if (registeredEmail) {
-      recipients.push(registeredEmail);
-    }
-
+    if (registeredEmail) recipients.push(registeredEmail);
     if (checkoutEmail && checkoutEmail !== registeredEmail) {
       recipients.push(checkoutEmail);
     }
 
-    console.log("CUSTOMER NAME:", customerName);
-    console.log("CUSTOMER EMAIL:", checkoutEmail || registeredEmail);
-
-    // ---------------------------------------------------------
-    // Shiprocket runs in the BACKGROUND (not awaited) so the
-    // "Place Order" / "Pay Now" request doesn't hang waiting on
-    // an external courier API before the customer sees success.
-    // ---------------------------------------------------------
-
+    // Shiprocket creation remains asynchronous, as in the existing flow.
     (async () => {
       try {
         const populatedOrder = await Order.findById(order._id).populate(
@@ -561,16 +475,10 @@ export const createOrder = async (req, res) => {
         });
 
         order.shiprocketOrderId = shiprocketData.order_id?.toString() || "";
-
         order.shiprocketShipmentId =
           shiprocketData.shipment_id?.toString() || "";
 
         await order.save();
-
-        console.log("SHIPROCKET IDS SAVED:", {
-          orderId: order.shiprocketOrderId,
-          shipmentId: order.shiprocketShipmentId,
-        });
       } catch (shiprocketError) {
         console.error(
           "SHIPROCKET ORDER FAILED:",
@@ -579,57 +487,50 @@ export const createOrder = async (req, res) => {
       }
     })();
 
-    const productList = sourceItems
-      .map((item) => `${item.product.title} x ${item.quantity}`)
+    const productList = quote.items
+      .map(
+        (item) =>
+          `${item.product.title}${item.variantSize ? ` (${item.variantSize})` : ""} x ${item.quantity}`
+      )
       .join("\n");
 
-    sendEmail(
-      recipients.join(","),
-      "Order Confirmation - SattViva",
-      `
-Hello ${customerName},
-
-Thank you for your order!
-
+    const orderSummary = `
 Order ID: ${order.orderId}
 
 Products:
 ${productList}
 
-Subtotal: ₹${order.totalAmount + (order.discount || 0)}
-Coupon: ${order.couponCode || "N/A"}
-Discount: ₹${order.discount || 0}
-Total Paid: ₹${order.totalAmount}
+Subtotal: ₹${quote.subtotal}
+Coupon: ${quote.couponCode || "N/A"}
+Discount: ₹${quote.discount}
+Total: ₹${quote.totalAmount}
+`;
+
+    sendEmail(
+      recipients.join(","),
+      "Order Confirmation - SattViva",
+      `Hello ${customerName},
+
+Thank you for your order!
+
+${orderSummary}
 
 Your order has been received and is being processed.
 
 Regards,
-SattViva Team
-`
+SattViva Team`
     );
 
     sendEmail(
       "info@sattvivanaturals.in",
       "New Order Received",
-      `
-Customer: ${customerName}
+      `Customer: ${customerName}
 
 Email: ${checkoutEmail || registeredEmail}
 
-Order ID: ${order.orderId}
-
-Products:
-${productList}
-
-Subtotal: ₹${order.totalAmount + (order.discount || 0)}
-Coupon: ${order.couponCode || "N/A"}
-Discount: ₹${order.discount || 0}
-Total Paid: ₹${order.totalAmount}
-`
+${orderSummary}`
     );
 
-    // Mark the customer's open cart snapshot as recovered before clearing
-    // the live cart. This keeps the admin abandonment history accurate.
     if (userId && cart) {
       await AbandonedCart.updateMany(
         {
@@ -646,32 +547,21 @@ Total Paid: ₹${order.totalAmount}
           },
         }
       );
-    }
 
-    console.log("Before clearing cart");
-
-    if (cart) {
       cart.items = [];
-
       await cart.save();
-
-      console.log("Logged-in user cart cleared");
     }
 
-    res.status(201).json({
-      success: true,
-      order,
-    });
+    return res.status(201).json({ success: true, order });
   } catch (error) {
-    console.log("FULL ERROR:");
-    console.log(error);
+    if (!orderPersisted && inventoryReservations.length) {
+      await restoreInventoryReservations(inventoryReservations);
+    }
 
-    console.log("ERROR RESPONSE:");
-    console.log(error.response?.data);
-
-    res.status(500).json({
+    console.error("CREATE ORDER ERROR:", error);
+    return res.status(400).json({
       success: false,
-      message: error.message,
+      message: error.message || "Unable to create order",
     });
   }
 };
@@ -682,153 +572,56 @@ Total Paid: ₹${order.totalAmount}
 
 export const createRazorpayOrder = async (req, res) => {
   try {
-    const { finalAmount, productId, quantity, guestItems = [] } = req.body;
+    const {
+      productId,
+      variantId,
+      quantity,
+      guestItems = [],
+      couponCode,
+    } = req.body;
 
-    let totalAmount = 0;
+    const userId = req.user?.userId || null;
 
-    // Buy-now checkout: always read the price from the database.
-    if (productId) {
-      const product = await Product.findById(productId);
+    const quote = await buildCheckoutQuote({
+      userId,
+      productId,
+      variantId,
+      quantity,
+      guestItems,
+      couponCode,
+      paymentMethod: "ONLINE",
+    });
 
-      if (!product) {
-        return res.status(404).json({
-          success: false,
-          message: "Product not found",
-        });
-      }
+    const amountInPaise = Math.round(quote.totalAmount * 100);
 
-      const itemQuantity = Number(quantity);
-
-      if (!Number.isSafeInteger(itemQuantity) || itemQuantity <= 0) {
-        return res.status(400).json({
-          success: false,
-          message: "Invalid quantity",
-        });
-      }
-
-      totalAmount = Number(product.price) * itemQuantity;
-    } else {
-      const userId = req.user?.userId || null;
-
-      if (userId) {
-        // Logged-in user's cart.
-        const cart = await Cart.findOne({
-          user: userId,
-        }).populate("items.product");
-
-        if (!cart || !Array.isArray(cart.items) || cart.items.length === 0) {
-          return res.status(400).json({
-            success: false,
-            message: "Cart is empty",
-          });
-        }
-
-        for (const item of cart.items) {
-          if (!item.product) {
-            return res.status(400).json({
-              success: false,
-              message: "A product in your cart could not be found",
-            });
-          }
-
-          const itemQuantity = Number(item.quantity);
-
-          if (!Number.isSafeInteger(itemQuantity) || itemQuantity <= 0) {
-            return res.status(400).json({
-              success: false,
-              message: "Invalid quantity in cart",
-            });
-          }
-
-          totalAmount += Number(item.product.price) * itemQuantity;
-        }
-      } else {
-        // Guest checkout.
-        if (!Array.isArray(guestItems) || guestItems.length === 0) {
-          return res.status(400).json({
-            success: false,
-            message: "Guest cart items are required",
-          });
-        }
-
-        for (const item of guestItems) {
-          const product = await Product.findById(item.productId);
-
-          if (!product) {
-            return res.status(404).json({
-              success: false,
-              message: "Product not found",
-            });
-          }
-
-          const itemQuantity = Number(item.quantity);
-
-          if (!Number.isSafeInteger(itemQuantity) || itemQuantity <= 0) {
-            return res.status(400).json({
-              success: false,
-              message: "Invalid quantity",
-            });
-          }
-
-          totalAmount += Number(product.price) * itemQuantity;
-        }
-      }
-    }
-
-    // Keep compatibility with the existing checkout, which sends finalAmount
-    // in rupees (including any client-applied coupon discount). Normalize it
-    // to a number and two decimal places before converting to paise.
-    // For production, the coupon/discount should also be revalidated here on
-    // the server, rather than trusting a browser-provided finalAmount.
-    const hasFinalAmount =
-      finalAmount !== undefined && finalAmount !== null && finalAmount !== "";
-
-    const requestedAmount = hasFinalAmount
-      ? Number(finalAmount)
-      : Number(totalAmount);
-
-    if (!Number.isFinite(requestedAmount) || requestedAmount <= 0) {
+    if (!Number.isSafeInteger(amountInPaise) || amountInPaise <= 0) {
       return res.status(400).json({
         success: false,
         message: "Invalid payment amount",
       });
     }
 
-    // Normalize to two decimal places, then convert rupees to paise.
-    const amountInRupees =
-      Math.round((requestedAmount + Number.EPSILON) * 100) / 100;
-
-    const amountInPaise = Math.round((amountInRupees + Number.EPSILON) * 100);
-
-    if (!Number.isSafeInteger(amountInPaise) || amountInPaise <= 0) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid payment amount in paise",
-      });
-    }
-
-    const options = {
+    const razorpayOrder = await razorpay.orders.create({
       amount: amountInPaise,
       currency: "INR",
       receipt: `receipt_${Date.now()}`,
-    };
-
-    const razorpayOrder = await razorpay.orders.create(options);
+    });
 
     return res.status(200).json({
       success: true,
       order: razorpayOrder,
-      amount: amountInRupees,
+      amount: quote.totalAmount,
+      subtotal: quote.subtotal,
+      discount: quote.discount,
     });
   } catch (error) {
-    // Never log payment credentials or secrets.
     console.error("Razorpay order creation failed:", {
       statusCode: error?.statusCode,
       code: error?.error?.code,
       description: error?.error?.description || error?.message,
     });
 
-    return res.status(error?.statusCode || 500).json({
+    return res.status(error?.statusCode || 400).json({
       success: false,
       message:
         error?.error?.description ||
@@ -843,6 +636,9 @@ export const createRazorpayOrder = async (req, res) => {
 // =====================================================
 
 export const createBuyNowOrder = async (req, res) => {
+  const inventoryReservations = [];
+  let orderPersisted = false;
+
   try {
     const {
       productId,
@@ -853,82 +649,68 @@ export const createBuyNowOrder = async (req, res) => {
       paymentMethod,
       razorpayOrderId,
       razorpayPaymentId,
-      finalAmount,
+      razorpaySignature,
       couponCode,
-      discount,
     } = req.body;
 
-    // Validate customer phone numbers before processing the order.
     const phoneError = validateOrderPhoneNumbers(
       shippingAddress,
       billingAddress
     );
 
     if (phoneError) {
+      return res.status(400).json({ success: false, message: phoneError });
+    }
+
+    if (!["COD", "ONLINE"].includes(paymentMethod)) {
       return res.status(400).json({
         success: false,
-        message: phoneError,
+        message: "Invalid payment method",
       });
+    }
+
+    if (paymentMethod === "ONLINE" && razorpayPaymentId) {
+      const existingOrder = await Order.findOne({ razorpayPaymentId });
+      if (existingOrder) {
+        return res.status(200).json({
+          success: true,
+          message: "Order already created.",
+          order: existingOrder,
+        });
+      }
     }
 
     const userId = req.user?.userId || null;
-
     const isGuestOrder = !userId;
 
-    const product = await Product.findById(productId);
+    const quote = await buildCheckoutQuote({
+      userId,
+      productId,
+      variantId,
+      quantity,
+      couponCode,
+      paymentMethod,
+    });
 
-    const orderQuantity = Number(quantity);
-
-    if (!Number.isInteger(orderQuantity) || orderQuantity <= 0) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid quantity",
+    if (paymentMethod === "ONLINE") {
+      await verifyRazorpayPayment({
+        razorpayOrderId,
+        razorpayPaymentId,
+        razorpaySignature,
+        expectedAmount: quote.totalAmount,
       });
     }
 
-    if (!product) {
-      return res.status(404).json({
-        success: false,
-        message: "Product not found",
-      });
-    }
+    const item = quote.items[0];
+    const product = item.product;
 
-    if (product.stock < orderQuantity) {
-      return res.status(400).json({
-        success: false,
-        message: "Out of Stock",
-      });
-    }
-
-    const selectedVariant = product.variants.id(variantId);
-
-    if (!selectedVariant) {
-      return res.status(400).json({
-        success: false,
-        message: "Variant not found",
-      });
-    }
-
-    if (selectedVariant.stock < orderQuantity) {
-      return res.status(400).json({
-        success: false,
-        message: "Out of Stock",
-      });
-    }
-
-    selectedVariant.stock -= orderQuantity;
-
-    product.stock = product.variants.reduce((total, v) => total + v.stock, 0);
-
-    await product.save();
+    const reservation = await reserveInventory(item);
+    inventoryReservations.push(reservation);
 
     const counter = await Counter.findByIdAndUpdate(
       "order",
       { $inc: { seq: 1 } },
-      {
-        new: true,
-        upsert: true,
-      }
+      { new: true, upsert: true }
     );
 
     const orderId = generateOrderId(counter.seq);
@@ -937,59 +719,36 @@ export const createBuyNowOrder = async (req, res) => {
       orderId,
       user: userId,
       isGuestOrder,
-
       items: [
         {
           product: product._id,
-          quantity,
-          price: product.price,
+          quantity: item.quantity,
+          price: item.price,
+          variantId: item.variantId?.toString() || null,
+          variantSize: item.variantSize || "",
         },
       ],
-
-      totalAmount:
-        typeof finalAmount === "number"
-          ? finalAmount
-          : product.price * quantity,
-
-      couponCode,
-      discount,
+      totalAmount: quote.totalAmount,
+      couponCode: quote.couponCode,
+      discount: quote.discount,
       paymentMethod,
-
       paymentStatus: paymentMethod === "ONLINE" ? "Paid" : "Pending",
-
-      razorpayOrderId,
-      razorpayPaymentId,
+      refundStatus: "Not Required",
+      razorpayOrderId: razorpayOrderId || undefined,
+      razorpayPaymentId: razorpayPaymentId || undefined,
       shippingAddress,
       billingAddress,
     });
+    orderPersisted = true;
 
     const user = userId ? await User.findById(userId) : null;
-
-    // =========================
-    // CUSTOMER INFO
-    // =========================
-
     const customerName = user?.name || shippingAddress.fullName;
-
     const customerEmail = user?.email || shippingAddress.email;
+    const productList =
+      `${product.title}${item.variantSize ? ` (${item.variantSize})` : ""} x ${item.quantity}`;
 
-    const productList = `${product.title} x ${orderQuantity}`;
-
-    // =========================
-    // RESPOND IMMEDIATELY
-    // =========================
-    // Shiprocket + emails happen in the background below so the
-    // "Pay Now" / "Place Order" button doesn't hang waiting on
-    // external services before the customer sees success.
-
-    res.status(201).json({
-      success: true,
-      order,
-    });
-
-    // =========================
-    // CREATE SHIPROCKET ORDER (background)
-    // =========================
+    // Respond immediately; Shiprocket and email work continue in background.
+    res.status(201).json({ success: true, order });
 
     (async () => {
       try {
@@ -1003,7 +762,6 @@ export const createBuyNowOrder = async (req, res) => {
         });
 
         order.shiprocketOrderId = shiprocketData.order_id?.toString() || "";
-
         order.shiprocketShipmentId =
           shiprocketData.shipment_id?.toString() || "";
 
@@ -1021,43 +779,35 @@ export const createBuyNowOrder = async (req, res) => {
       }
     })();
 
-    // ================= ORDER EMAILS =================
-
-    sendEmail(
-      customerEmail,
-      "Order Confirmation - SattViva",
-      `
-Hello ${customerName},
-
-Thank you for your order!
-
+    const orderSummary = `
 Order ID: ${order.orderId}
 
 Products:
 ${productList}
 
-Total Amount: ₹${order.totalAmount}
+Subtotal: ₹${quote.subtotal}
+Coupon: ${quote.couponCode || "N/A"}
+Discount: ₹${quote.discount}
+Total: ₹${quote.totalAmount}
+`;
 
-Shiprocket Order ID: ${order.shiprocketOrderId || "Pending"}
+    sendEmail(
+      customerEmail,
+      "Order Confirmation - SattViva",
+      `Hello ${customerName},
 
-Shipment ID: ${order.shiprocketShipmentId || "Pending"}
+Thank you for your order!
 
-Tracking ID / AWB: ${order.awbCode || "Not assigned yet"}
-
-Your order has been received and is being processed.
-
-You will receive tracking details once a courier is assigned.
+${orderSummary}
 
 Regards,
-SattViva Team
-`
+SattViva Team`
     );
 
     sendEmail(
       "info@sattvivanaturals.in",
       "New Order Received",
-      `
-Customer: ${customerName}
+      `Customer: ${customerName}
 
 Email: ${customerEmail}
 
@@ -1065,27 +815,19 @@ Customer Type: ${isGuestOrder ? "Guest Checkout" : "Registered Customer"}
 
 Order Type: Buy Now
 
-Order ID: ${order.orderId}
-
-Products:
-${productList}
-
-Total Amount: ₹${order.totalAmount}
-
-Shiprocket Order ID:
-${order.shiprocketOrderId || "Pending"}
-
-Shipment ID:
-${order.shiprocketShipmentId || "Pending"}
-`
+${orderSummary}`
     );
   } catch (error) {
+    if (!orderPersisted && inventoryReservations.length) {
+      await restoreInventoryReservations(inventoryReservations);
+    }
+
     console.error("BUY NOW ORDER ERROR:", error);
 
     if (!res.headersSent) {
-      return res.status(500).json({
+      return res.status(400).json({
         success: false,
-        message: error.message,
+        message: error.message || "Unable to create Buy Now order",
       });
     }
   }
@@ -1320,13 +1062,35 @@ export const cancelOrder = async (req, res) => {
       }
     }
 
-    // Restore product stock
+    // Restore the exact purchased stock: selected variant or base product.
     for (const item of order.items) {
-      const product = await Product.findById(item.product);
+      const productId = item.product?._id || item.product;
+      const quantity = Number(item.quantity);
 
-      if (product) {
-        product.stock += item.quantity;
-        await product.save();
+      if (item.variantId) {
+        const result = await Product.updateOne(
+          {
+            _id: productId,
+            "variants._id": item.variantId,
+          },
+          {
+            $inc: {
+              "variants.$.stock": quantity,
+              stock: quantity,
+            },
+          }
+        );
+
+        if (result.modifiedCount !== 1) {
+          throw new Error(
+            `Could not restore stock for variant ${item.variantId}`
+          );
+        }
+      } else {
+        await Product.updateOne(
+          { _id: productId },
+          { $inc: { stock: quantity } }
+        );
       }
     }
 
@@ -1345,7 +1109,7 @@ export const cancelOrder = async (req, res) => {
     const productList = await Promise.all(
       order.items.map(async (item) => {
         const product = await Product.findById(item.product);
-        return `${product.title} x ${item.quantity}`;
+        return `${product.title}${item.variantSize ? ` (${item.variantSize})` : ""} x ${item.quantity}`;
       })
     );
 
@@ -1725,9 +1489,14 @@ export const downloadInvoice = async (req, res) => {
 
       doc.text(index + 1, 50, y + 8);
 
-      doc.text(item.product?.title || "Product", 95, y + 8, {
-        width: 220,
-      });
+      doc.text(
+        `${item.product?.title || "Product"}${item.variantSize ? ` (${item.variantSize})` : ""}`,
+        95,
+        y + 8,
+        {
+          width: 220,
+        }
+      );
 
       doc.text(item.quantity.toString(), 330, y + 8);
 

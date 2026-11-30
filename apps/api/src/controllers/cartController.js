@@ -1,13 +1,12 @@
+
 import Cart from "../models/Cart.js";
+import Product from "../models/Product.js";
 import AbandonedCart from "../models/AbandonedCart.js";
-
-
 
 // =====================================================
 // ABANDONED CART TRACKING
 // =====================================================
-// We only track authenticated customers because the admin dashboard
-// needs a reliable customer identity. Guest carts remain browser-only.
+
 export const syncAbandonedCart = async (userId) => {
   if (!userId) return;
 
@@ -35,11 +34,21 @@ export const syncAbandonedCart = async (userId) => {
     return;
   }
 
-  const items = validItems.map((item) => ({
-    product: item.product._id,
-    quantity: item.quantity,
-    price: Number(item.product.price) || 0,
-  }));
+  const items = validItems.map((item) => {
+    const variant = item.variantId
+      ? item.product.variants.id(item.variantId)
+      : null;
+
+    const price = Number(
+      variant?.price ?? item.product.price
+    ) || 0;
+
+    return {
+      product: item.product._id,
+      quantity: item.quantity,
+      price,
+    };
+  });
 
   const totalAmount = items.reduce(
     (sum, item) => sum + item.price * item.quantity,
@@ -67,64 +76,130 @@ export const syncAbandonedCart = async (userId) => {
   });
 };
 
+// =====================================================
+// ADD TO CART
+// =====================================================
+
 export const addToCart = async (req, res) => {
   try {
-    const { productId, quantity } = req.body;
+    const { productId, variantId, quantity = 1 } = req.body;
 
-    let cart = await Cart.findOne({
+    const itemQuantity = Number(quantity);
+
+    if (
+      !productId ||
+      !Number.isSafeInteger(itemQuantity) ||
+      itemQuantity <= 0
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid product or quantity",
+      });
+    }
+
+    const product = await Product.findById(productId);
+
+    if (!product || !product.isActive) {
+      return res.status(404).json({
+        success: false,
+        message: "Product not found or unavailable",
+      });
+    }
+
+    // The frontend uses productId as the ID for products without variants.
+    const selectedVariantId =
+      variantId && variantId.toString() !== productId.toString()
+        ? variantId
+        : null;
+
+    let selectedVariant = null;
+
+    if (selectedVariantId) {
+      selectedVariant = product.variants.id(selectedVariantId);
+
+      if (!selectedVariant) {
+        return res.status(400).json({
+          success: false,
+          message: "Selected product variant not found",
+        });
+      }
+    }
+
+    const availableStock = selectedVariant
+      ? Number(selectedVariant.stock)
+      : Number(product.stock);
+
+    const cart = await Cart.findOne({
       user: req.user.userId,
     });
 
-    if (!cart) {
-      cart = await Cart.create({
+    const existingItem = cart?.items.find((item) => {
+      const sameProduct =
+        item.product.toString() === productId.toString();
+
+      const existingVariantId = item.variantId?.toString() || null;
+      const newVariantId = selectedVariantId?.toString() || null;
+
+      return sameProduct && existingVariantId === newVariantId;
+    });
+
+    const requestedQuantity =
+      (existingItem?.quantity || 0) + itemQuantity;
+
+    if (requestedQuantity > availableStock) {
+      return res.status(400).json({
+        success: false,
+        message: "Not enough stock available",
+      });
+    }
+
+    let updatedCart = cart;
+
+    if (!updatedCart) {
+      updatedCart = await Cart.create({
         user: req.user.userId,
         items: [
           {
             product: productId,
-            quantity,
+            variantId: selectedVariantId,
+            quantity: itemQuantity,
           },
         ],
       });
+    } else if (existingItem) {
+      existingItem.quantity = requestedQuantity;
+      await updatedCart.save();
     } else {
-      const existingItem = cart.items.find(
-        item =>
-          item.product.toString() === productId
-      );
+      updatedCart.items.push({
+        product: productId,
+        variantId: selectedVariantId,
+        quantity: itemQuantity,
+      });
 
-      if (existingItem) {
-        existingItem.quantity += quantity;
-      } else {
-        cart.items.push({
-          product: productId,
-          quantity,
-        });
-      }
-
-      await cart.save();
+      await updatedCart.save();
     }
 
     res.status(200).json({
       success: true,
-      cart,
+      cart: updatedCart,
     });
 
-    // This reporting snapshot is useful to admins but must not make a
-    // customer's cart interaction wait for extra reads, population, and writes.
     void syncAbandonedCart(req.user.userId).catch((error) => {
       console.error("ABANDONED CART SYNC ERROR:", error);
     });
   } catch (error) {
+    console.error("CART ADD ERROR:", error);
 
-    console.log("========== CART ERROR ==========");
-  console.log(error);
-
-  
     res.status(500).json({
       success: false,
       message: error.message,
     });
   }
 };
+
+// =====================================================
+// GET CART
+// =====================================================
 
 export const getCart = async (req, res) => {
   try {
@@ -133,10 +208,9 @@ export const getCart = async (req, res) => {
     }).populate("items.product");
 
     if (cart) {
-  cart.items = cart.items.filter(item => item.product);
-  await cart.save();
-}
-
+      cart.items = cart.items.filter((item) => item.product);
+      await cart.save();
+    }
 
     res.status(200).json({
       success: true,
@@ -150,27 +224,39 @@ export const getCart = async (req, res) => {
   }
 };
 
+// =====================================================
+// UPDATE CART QUANTITY
+// =====================================================
+
 export const updateCartItem = async (req, res) => {
   try {
-
     const { productId, quantity } = req.body;
+    const itemQuantity = Number(quantity);
 
-    console.log("Received productId:", productId);
+    if (!Number.isSafeInteger(itemQuantity) || itemQuantity <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid quantity",
+      });
+    }
 
     const cart = await Cart.findOne({
       user: req.user.userId,
     });
 
-     console.log(
-      "Cart products:",
-      cart.items.map(item => item.product.toString())
-    );
+    if (!cart) {
+      return res.status(404).json({
+        success: false,
+        message: "Cart not found",
+      });
+    }
 
-    const item = cart.items.find(
-      item => item.product.toString() === productId
-    );
+    const item = cart.items.find((cartItem) => {
+      const id = cartItem.variantId?.toString() ||
+        cartItem.product.toString();
 
-    console.log("Matched Item:", item);
+      return id === productId.toString();
+    });
 
     if (!item) {
       return res.status(404).json({
@@ -179,7 +265,38 @@ export const updateCartItem = async (req, res) => {
       });
     }
 
-    item.quantity = quantity;
+    const product = await Product.findById(item.product);
+
+    if (!product) {
+      return res.status(404).json({
+        success: false,
+        message: "Product not found",
+      });
+    }
+
+    const variant = item.variantId
+      ? product.variants.id(item.variantId)
+      : null;
+
+    if (item.variantId && !variant) {
+      return res.status(400).json({
+        success: false,
+        message: "Selected variant is no longer available",
+      });
+    }
+
+    const availableStock = variant
+      ? Number(variant.stock)
+      : Number(product.stock);
+
+    if (itemQuantity > availableStock) {
+      return res.status(400).json({
+        success: false,
+        message: "Not enough stock available",
+      });
+    }
+
+    item.quantity = itemQuantity;
 
     await cart.save();
     await syncAbandonedCart(req.user.userId);
@@ -196,6 +313,9 @@ export const updateCartItem = async (req, res) => {
   }
 };
 
+// =====================================================
+// REMOVE FROM CART
+// =====================================================
 
 export const removeFromCart = async (req, res) => {
   try {
@@ -212,9 +332,12 @@ export const removeFromCart = async (req, res) => {
       });
     }
 
-    cart.items = cart.items.filter(
-      item => item.product.toString() !== productId
-    );
+    cart.items = cart.items.filter((item) => {
+      const id = item.variantId?.toString() ||
+        item.product.toString();
+
+      return id !== productId.toString();
+    });
 
     await cart.save();
     await syncAbandonedCart(req.user.userId);
@@ -223,9 +346,8 @@ export const removeFromCart = async (req, res) => {
       success: true,
       cart,
     });
-
   } catch (error) {
-    console.log("REMOVE CART ERROR:", error);
+    console.error("REMOVE CART ERROR:", error);
 
     res.status(500).json({
       success: false,

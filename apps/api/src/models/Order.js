@@ -1,15 +1,12 @@
 import mongoose from "mongoose";
 
 const orderSchema = new mongoose.Schema(
-
   {
-
     orderId: {
       type: String,
       unique: true,
       required: true,
     },
-
 
     user: {
       type: mongoose.Schema.Types.ObjectId,
@@ -17,15 +14,12 @@ const orderSchema = new mongoose.Schema(
       default: null,
     },
 
-
-  
-    // ---guest order
+    // Guest order
     isGuestOrder: {
       type: Boolean,
       default: false,
     },
 
-    // -------------
     items: [
       {
         product: {
@@ -42,6 +36,20 @@ const orderSchema = new mongoose.Schema(
         price: {
           type: Number,
           required: true,
+        },
+
+        // Stores the selected Product.variants subdocument ID.
+        // String is intentional because orderController stores the ID as a string.
+        // Null means the product has no selectable variant.
+        variantId: {
+          type: String,
+          default: null,
+        },
+
+        // Snapshot of the selected variant size at the time of purchase.
+        variantSize: {
+          type: String,
+          default: "",
         },
       },
     ],
@@ -77,7 +85,7 @@ const orderSchema = new mongoose.Schema(
       type: String,
       default: "",
     },
-    
+
     discount: {
       type: Number,
       default: 0,
@@ -99,201 +107,192 @@ const orderSchema = new mongoose.Schema(
       default: "Not Required",
     },
 
- shippingAddress: {
-  fullName: {
-    type: String,
-    required: true,
-  },
+    shippingAddress: {
+      fullName: {
+        type: String,
+        required: true,
+      },
 
-  email: {
-    type: String,
-    required: true,
-  },
+      email: {
+        type: String,
+        required: true,
+      },
 
-  phone: {
-    type: String,
-    required: true,
-  },
+      phone: {
+        type: String,
+        required: true,
+      },
 
-  address: {
-    type: String,
-    required: true,
-  },
+      address: {
+        type: String,
+        required: true,
+      },
 
-  city: {
-    type: String,
-    required: true,
-  },
+      city: {
+        type: String,
+        required: true,
+      },
 
-  state: {
-    type: String,
-    required: true,
-  },
+      state: {
+        type: String,
+        required: true,
+      },
 
-  pincode: {
-    type: String,
-    required: true,
-  },
-},
+      pincode: {
+        type: String,
+        required: true,
+      },
+    },
 
-billingAddress: {
-  fullName: {
-    type: String,
-    required: true,
-  },
+    billingAddress: {
+      fullName: {
+        type: String,
+        required: true,
+      },
 
-  email: {
-    type: String,
-    required: true,
-  },
+      email: {
+        type: String,
+        required: true,
+      },
 
-  phone: {
-    type: String,
-    required: true,
-  },
+      phone: {
+        type: String,
+        required: true,
+      },
 
-  address: {
-    type: String,
-    required: true,
-  },
+      address: {
+        type: String,
+        required: true,
+      },
 
-  city: {
-    type: String,
-    required: true,
-  },
+      city: {
+        type: String,
+        required: true,
+      },
 
-  state: {
-    type: String,
-    required: true,
-  },
+      state: {
+        type: String,
+        required: true,
+      },
 
-  pincode: {
-    type: String,
-    required: true,
-  },
-},
+      pincode: {
+        type: String,
+        required: true,
+      },
+    },
 
-// --------ShipRocket
+    // Shiprocket
+    trackingNumber: {
+      type: String,
+      default: "",
+    },
 
-trackingNumber: {
-  type: String,
-  default: "",
-},
+    shiprocketOrderId: {
+      type: String,
+      default: "",
+    },
 
-shiprocketOrderId: {
-  type: String,
-  default: "",
-},
+    shiprocketShipmentId: {
+      type: String,
+      default: "",
+    },
 
-shiprocketShipmentId: {
-  type: String,
-  default: "",
-},
+    awbCode: {
+      type: String,
+      default: "",
+    },
 
-awbCode: {
-  type: String,
-  default: "",
-},
+    // Return / Replace
+    shiprocketReturnOrderId: {
+      type: String,
+      default: "",
+    },
 
-  // ----------------------Return/Replace
+    shiprocketReturnShipmentId: {
+      type: String,
+      default: "",
+    },
 
-  shiprocketReturnOrderId: {
-    type: String,
-    default: "",
-  },
-  
-  shiprocketReturnShipmentId: {
-    type: String,
-    default: "",
-  },
-  
-  returnAwbCode: {
-    type: String,
-    default: "",
-  },
-  
-  returnType: {
-    type: String,
-    enum: [
-      "NONE",
-      "RETURN",
-      "REPLACEMENT",
-    ],
-    default: "NONE",
-  },
+    returnAwbCode: {
+      type: String,
+      default: "",
+    },
 
+    returnType: {
+      type: String,
+      enum: [
+        "NONE",
+        "RETURN",
+        "REPLACEMENT",
+      ],
+      default: "NONE",
+    },
 
+    returnStatus: {
+      type: String,
+      enum: [
+        "Not Requested",
+        "Requested",
+        "Pickup Scheduled",
+        "Picked Up",
+        "Refund Processing",
+        "Refunded",
+        "Rejected",
+      ],
+      default: "Not Requested",
+    },
 
-returnStatus: {
-  type: String,
-  enum: [
-    "Not Requested",
-    "Requested",
-    "Pickup Scheduled",
-    "Picked Up",
-    "Refund Processing",
-    "Refunded",
-    "Rejected",
-  ],
-  default: "Not Requested",
-},
-
-replaceStatus: {
-  type: String,
-  enum: [
-    "Not Requested",
-    "Requested",
-    "Pickup Scheduled",
-    "Picked Up",
-    "Replacement Processing",
-    "Replacement Shipped",
-    "Completed",
-    "Rejected",
-  ],
-  default: "Not Requested",
-},
-
-
+    replaceStatus: {
+      type: String,
+      enum: [
+        "Not Requested",
+        "Requested",
+        "Pickup Scheduled",
+        "Picked Up",
+        "Replacement Processing",
+        "Replacement Shipped",
+        "Completed",
+        "Rejected",
+      ],
+      default: "Not Requested",
+    },
 
     razorpayOrderId: String,
     razorpayPaymentId: String,
 
+    reviewTokens: [
+      {
+        product: {
+          type: mongoose.Schema.Types.ObjectId,
+          ref: "Product",
+          required: true,
+        },
 
-reviewTokens: [
-  {
-    product: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: "Product",
-      required: true,
-    },
+        token: {
+          type: String,
+          required: true,
+        },
 
-    token: {
-      type: String,
-      required: true,
-    },
+        expiresAt: {
+          type: Date,
+          required: true,
+        },
 
-    expiresAt: {
+        used: {
+          type: Boolean,
+          default: false,
+        },
+      },
+    ],
+
+    reviewEmailSentAt: {
       type: Date,
-      required: true,
-    },
-
-    used: {
-      type: Boolean,
-      default: false,
+      default: null,
     },
   },
-],
-
-reviewEmailSentAt: {
-  type: Date,
-  default: null,
-},
-
-
-  },
-
   {
     timestamps: true,
-  }  
+  }
 );
+
 export default mongoose.model("Order", orderSchema);

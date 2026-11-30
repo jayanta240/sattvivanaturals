@@ -65,22 +65,41 @@ export const CartProvider = ({ children }) => {
 
       if (!data.success || !data.cart) return;
 const formattedItems = data.cart.items
-  .filter(item => item.product)
-  .map(item => ({
-    product: {
-      ...item.product,
-      image: item.product.images?.[0] || "/images/logo.png",
-    },
-    variant: {
-      id: item.product._id.toString(),
-      title: item.product.category,
-      price_formatted: `₹${item.product.price}`,
-      inventory_quantity: item.product.stock,
-    },
-    quantity: item.quantity,
-  }));
+  .filter((item) => item.product)
+  .map((item) => {
+    const selectedVariant = item.variantId
+      ? item.product.variants?.find(
+          (variant) =>
+            variant._id.toString() === item.variantId.toString()
+        )
+      : null;
 
-      setCartItems(formattedItems);
+    return {
+      product: {
+        ...item.product,
+        image: item.product.images?.[0] || "/images/logo.png",
+      },
+      variant: {
+        id: item.variantId || item.product._id,
+        _id: item.variantId || item.product._id,
+        title: selectedVariant?.size || item.product.category,
+        price:
+          selectedVariant?.price ??
+          item.product.price,
+        price_formatted: `₹${
+          selectedVariant?.price ??
+          item.product.price
+        }`,
+        inventory_quantity:
+          selectedVariant?.stock ??
+          item.product.stock,
+        manage_inventory: true,
+      },
+      quantity: item.quantity,
+    };
+  });
+
+setCartItems(formattedItems);
 
     } catch (error) {
       console.error("Cart fetch error:", error);
@@ -192,7 +211,7 @@ const formattedItems = data.cart.items
       // Update the interface first, just as we do for guests. The server update
       // follows immediately; if it fails, restore the exact previous cart.
       const previousItems = cartItems;
-      const canonicalId = productId.toString();
+      const canonicalId = variantId;
       setCartItems(prevItems => {
 
         const existingItem = prevItems.find(
@@ -232,7 +251,7 @@ const formattedItems = data.cart.items
               "Content-Type": "application/json",
               Authorization: `Bearer ${token}`,
             },
-            body: JSON.stringify({ productId, quantity }),
+            body: JSON.stringify({ productId, variantId,quantity }),
           }
         );
 
@@ -437,15 +456,19 @@ const formattedItems = data.cart.items
 }, []);
 
   const getCartTotal = useCallback(() => {
-  const total = cartItems.reduce(
-    (sum, item) =>
-      sum +
-      item.product.price * item.quantity,
-    0
-  );
+    const total = cartItems.reduce(
+      (sum, item) =>
+        sum +
+        Number(
+          item.variant?.price ??
+          item.product?.price ??
+          0
+        ) * Number(item.quantity || 1),
+      0
+    );
 
-  return `₹${total}`;
-}, [cartItems]);
+    return `₹${total}`;
+  }, [cartItems]);
 
   const value = useMemo(() => ({
     cartItems,

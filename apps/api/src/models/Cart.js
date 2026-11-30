@@ -1,3 +1,4 @@
+
 import mongoose from "mongoose";
 
 const cartSchema = new mongoose.Schema(
@@ -17,9 +18,17 @@ const cartSchema = new mongoose.Schema(
           required: true,
         },
 
+        // Stores the selected Product.variants subdocument ID.
+        // Null means the product has no selectable variant.
+        variantId: {
+          type: mongoose.Schema.Types.ObjectId,
+          default: null,
+        },
+
         quantity: {
           type: Number,
           default: 1,
+          min: 1,
         },
       },
     ],

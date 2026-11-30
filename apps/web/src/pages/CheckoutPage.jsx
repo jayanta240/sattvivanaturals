@@ -1214,6 +1214,10 @@ const CheckoutPage = () => {
                         razorpayPaymentId:
                           razorpayResponse
                             .razorpay_payment_id,
+
+                        razorpaySignature:
+                          razorpayResponse
+                            .razorpay_signature,
                       }),
                   }
                 );
