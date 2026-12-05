@@ -871,6 +871,9 @@ const Hero = () => {
                         className="
                           group/product
                           min-w-0
+                          h-full
+                          flex
+                          flex-col
                           rounded-[18px]
                           bg-[#fffdf9]
                           border
@@ -882,7 +885,7 @@ const Hero = () => {
                           hover:shadow-[0_12px_25px_rgba(70,60,45,0.12)]
                         "
                       >
-                        <div className="flex items-center min-h-[120px] px-3 py-2.5 sm:px-4 md:min-h-[125px] lg:px-4">
+                        <div className="flex flex-1 items-center min-h-[145px] px-3 py-3 sm:px-4 md:px-4">
                           <Link
                             to={getProductPath(product)}
                             aria-label={`View ${product.title}`}
@@ -948,7 +951,7 @@ const Hero = () => {
                         <Link
                           to={getProductPath(product)}
                           className="
-                            relative w-full flex items-center justify-center gap-2
+                            relative w-full mt-auto flex items-center justify-center gap-2
                             py-2.5 md:py-3 bg-[#204b38] text-white
                             text-[10px] md:text-[11px] font-semibold
                             hover:bg-[#173c2b] transition-all duration-300
