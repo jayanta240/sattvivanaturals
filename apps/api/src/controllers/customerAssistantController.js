@@ -1,4 +1,3 @@
-
 import axios from "axios";
 import mongoose from "mongoose";
 import Product from "../models/Product.js";
@@ -21,35 +20,119 @@ const normalizePhone = (value) => {
 const safeRegex = (value) =>
   String(value || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-async function searchProducts({ query, category, limit = 10 } = {}) {
+
+function getEffectivePrice(product) {
+  // Match ChatMessage.jsx: first variant price, otherwise product.price.
+  const variantPrice = Number(product?.variants?.[0]?.price);
+  if (product?.variants?.[0]?.price != null && Number.isFinite(variantPrice) && variantPrice > 0) {
+    return variantPrice;
+  }
+  const basePrice = Number(product?.price);
+  return Number.isFinite(basePrice) && basePrice > 0 ? basePrice : null;
+}
+
+function getDisplayStock(product) {
+  const baseStock = Number(product?.stock || 0);
+  if (baseStock > 0) return baseStock;
+  const variantStock = (product?.variants || []).reduce(
+    (total, variant) => total + Number(variant?.stock || 0), 0
+  );
+  return variantStock;
+}
+
+function isInStock(product) {
+  return getDisplayStock(product) > 0;
+}
+
+async function searchProducts({
+  query,
+  category,
+  limit = 10,
+  maxPrice,
+  minPrice,
+  inStock = false,
+  sortByPrice = false,
+} = {}) {
   const filters = { isActive: { $ne: false } };
+  const searchTerms = String(query || "")
+    .toLowerCase()
+    .replace(/[-_]/g, " ")
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((term) => /^combos?$/.test(term) ? "combo" : term);
 
-  if (query?.trim()) {
-    const regex = new RegExp(safeRegex(query.trim()), "i");
-
-    filters.$or = [
-      { title: regex },
-      { description: regex },
-      { category: regex },
-      { subcategory: regex },
-      { ingredients: regex },
-      { "variants.size": regex },
-    ];
+  if (category && String(category).trim()) {
+    filters.category = new RegExp(safeRegex(String(category).trim()), "i");
   }
 
-  if (category?.trim()) {
-    filters.category = new RegExp(safeRegex(category.trim()), "i");
-  }
-
-  const products = await Product.find(filters)
+  let products = await Product.find(filters)
     .select(
-      "title description category subcategory price cutPrice stock keyBenefits variants ingredients images"
+      "title description category subcategory price cutPrice stock keyBenefits variants ingredients images displayOrder createdAt"
     )
     .sort({ displayOrder: 1, createdAt: -1 })
-    .limit(Math.min(Math.max(Number(limit) || 10, 1), 20))
+    .limit(1000)
     .lean();
 
-  return products.map((product) => ({
+  // Prefer products whose title/category/subcategory match every search term.
+  // Only fall back to descriptions and benefits when no strong match exists.
+  if (searchTerms.length) {
+    const matchesEveryTerm = (product, fields) =>
+      searchTerms.every((term) => {
+        const regex = new RegExp(safeRegex(term), "i");
+        return fields.some((field) => regex.test(String(field || "")));
+      });
+
+    const strongMatches = products.filter((product) =>
+      matchesEveryTerm(product, [
+        product.title,
+        product.category,
+        product.subcategory,
+      ])
+    );
+
+    products = strongMatches.length
+      ? strongMatches
+      : products.filter((product) =>
+          matchesEveryTerm(product, [
+            product.title,
+            product.description,
+            product.category,
+            product.subcategory,
+            product.ingredients,
+            ...(product.keyBenefits || []),
+            ...(product.variants || []).map((variant) => variant.size),
+          ])
+        );
+  }
+
+  if (inStock) products = products.filter(isInStock);
+
+  const max = maxPrice == null ? null : Number(maxPrice);
+  const min = minPrice == null ? null : Number(minPrice);
+  if (max != null && Number.isFinite(max)) {
+    products = products.filter((product) => {
+      const price = getEffectivePrice(product);
+      return price !== null && price <= max;
+    });
+  }
+  if (min != null && Number.isFinite(min)) {
+    products = products.filter((product) => {
+      const price = getEffectivePrice(product);
+      return price !== null && price >= min;
+    });
+  }
+
+  if (sortByPrice) {
+    products.sort((a, b) =>
+      (getEffectivePrice(a) ?? Number.MAX_SAFE_INTEGER) -
+      (getEffectivePrice(b) ?? Number.MAX_SAFE_INTEGER)
+    );
+  }
+
+  const safeLimit = Math.min(Math.max(Number(limit) || 10, 1), 50);
+  return products.slice(0, safeLimit).map((product) => ({
     id: String(product._id),
     title: product.title,
     description: product.description,
@@ -57,12 +140,66 @@ async function searchProducts({ query, category, limit = 10 } = {}) {
     subcategory: product.subcategory,
     price: product.price,
     cutPrice: product.cutPrice,
-    stock: product.stock ?? 0,
+    stock: getDisplayStock(product),
     keyBenefits: product.keyBenefits || [],
     variants: product.variants || [],
     ingredients: product.ingredients || "",
     images: product.images || [],
   }));
+}
+
+function extractPriceRange(message = "") {
+  const text = String(message).replace(/,/g, "");
+  const amount = String.raw`(?:₹|rs\.?\s*)?(\d+(?:\.\d+)?)`;
+  const between = text.match(new RegExp(String.raw`\b(?:between|from)\s*${amount}\s*(?:and|to|-)\s*${amount}`, "i"));
+  if (between) {
+    const first = Number(between[1]);
+    const second = Number(between[2]);
+    if (Number.isFinite(first) && Number.isFinite(second)) {
+      return { minPrice: Math.min(first, second), maxPrice: Math.max(first, second) };
+    }
+  }
+
+  const minMatch = text.match(new RegExp(String.raw`\b(?:above|over|more than|greater than|at least|from)\s*${amount}`, "i"));
+  const maxMatch = text.match(new RegExp(String.raw`\b(?:under|below|less than|cheaper than|up to|upto|within|maximum|max)\s*${amount}`, "i"));
+  const minPrice = minMatch ? Number(minMatch[1]) : null;
+  const maxPrice = maxMatch ? Number(maxMatch[1]) : null;
+  if ((minPrice != null && Number.isFinite(minPrice)) || (maxPrice != null && Number.isFinite(maxPrice))) {
+    return {
+      minPrice: minPrice != null && Number.isFinite(minPrice) ? minPrice : null,
+      maxPrice: maxPrice != null && Number.isFinite(maxPrice) ? maxPrice : null,
+    };
+  }
+  return null;
+}
+
+function isComboIntent(message = "") {
+  return /\b(combos?|combo\s*packs?|combo\s*offers?)\b/i.test(message);
+}
+
+function isProductPriceListingRequest(message = "") {
+  return extractPriceRange(message) !== null &&
+    /\b(products?|items?|combos?|packs?|oils?)\b/i.test(message);
+}
+
+function extractProductSearchQuery(message = "") {
+  return String(message)
+    .replace(/\b(show|me|list|find|search|tell me about|what are|which are|do you have|available|in stock|please|some|all|the|your|products?|items?)\b/gi, " ")
+    .replace(/\b(under|below|above|over|between|from|to|and|less than|more than|₹|rs\.?|\d+(?:\.\d+)?)\b/gi, " ")
+    .replace(/[-_]/g, " ")
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function isDirectProductSearchRequest(message = "") {
+  return /\b(show|list|find|search|what are|which are|do you have)\b/i.test(message) &&
+    /\b(oil|mustard|coconut|groundnut|sunflower|sesame|product|products|combo|combos|makhana|kishmish|walnut|peanut|butter)\b/i.test(message);
+}
+
+function isGeneralProductAvailabilityRequest(message = "") {
+  return /\b(show|list|which|what|available|in stock)\b/i.test(message) &&
+    /\b(products?|items?)\b/i.test(message);
 }
 
 async function getProductDetails({ product_id }) {
@@ -208,10 +345,12 @@ async function getRecentProductContext(history) {
     category: product.category,
     subcategory: product.subcategory,
     price: product.price,
-    stock: product.stock,
+    cutPrice: product.cutPrice,
+    stock: getDisplayStock(product),
     variants: product.variants,
     ingredients: product.ingredients,
     keyBenefits: product.keyBenefits,
+    images: product.images || [],
   }));
 }
 
@@ -228,6 +367,10 @@ const customerTools = [
           query: { type: "string" },
           category: { type: "string" },
           limit: { type: "integer" },
+          maxPrice: { type: "number" },
+          minPrice: { type: "number" },
+          inStock: { type: "boolean" },
+          sortByPrice: { type: "boolean" },
         },
         required: [],
       },
@@ -289,7 +432,6 @@ async function executeTool(name, args) {
 
   return { error: "Unsupported customer request." };
 }
-
 export const customerChat = async (req, res) => {
   try {
     const message = req.body?.message;
@@ -312,6 +454,95 @@ export const customerChat = async (req, res) => {
       });
     }
 
+    const history = sanitizeHistory(req.body?.history);
+    const recentProducts = await getRecentProductContext(history);
+
+    // Catalogue listing, price ranges, combo queries and explicit product
+    // searches are handled directly by MongoDB; Groq is not needed for these.
+    const priceRange = extractPriceRange(message);
+    const comboIntent = isComboIntent(message);
+    const priceListing = isProductPriceListingRequest(message);
+    const generalComboListing = comboIntent &&
+      /\b(show|list|what|which|available|combos?|packs?)\b/i.test(message) &&
+      !/\b(compare|details of|tell me about)\b/i.test(message);
+    const generalProductListing = isGeneralProductAvailabilityRequest(message);
+    const directProductSearch = isDirectProductSearchRequest(message);
+
+    // Coupon lookup is deterministic and must not depend on Groq tool calling.
+    if (/\b(coupon|coupons|promo code|promo codes|discount code|discount codes|active offers|offers)\b/i.test(message)) {
+      const couponResult = await searchCoupons();
+      const couponText = couponResult.count
+        ? `Yes! We have ${couponResult.count === 1 ? "an active coupon" : "active coupons"}:\n\n${couponResult.coupons.map((coupon) => {
+            const discount = coupon.discountType === "percentage"
+              ? `${coupon.discountValue}% off`
+              : `₹${coupon.discountValue} off`;
+            const expiry = coupon.expiryDate
+              ? new Date(coupon.expiryDate).toLocaleDateString("en-IN")
+              : "No expiry date listed (currently valid)";
+            return `Code: ${coupon.code}\nDiscount: ${discount}\nMinimum order amount: ₹${coupon.minimumAmount}\nExpiry: ${expiry}`;
+          }).join("\n\n")}\n\nYou can apply the available code at checkout.`
+        : "There are currently no visible, active and unexpired coupon codes.";
+      return res.json({ success: true, response: couponText, products: [], order: null });
+    }
+
+    // Resolve short follow-ups such as "Which one is the cheapest?" from
+    // the product cards in the immediately preceding assistant turn.
+    if (/\b(cheapest|lowest[- ]priced|least expensive)\b/i.test(message) && recentProducts.length) {
+      const cheapest = [...recentProducts].sort(
+        (a, b) => (getEffectivePrice(a) ?? Number.MAX_SAFE_INTEGER) -
+          (getEffectivePrice(b) ?? Number.MAX_SAFE_INTEGER)
+      )[0];
+      return res.json({
+        success: true,
+        response: cheapest
+          ? `${cheapest.title} is the cheapest among the products shown, at ₹${getEffectivePrice(cheapest)}.`
+          : "I couldn't verify the prices of the previously shown products.",
+        products: cheapest ? [cheapest] : [],
+        order: null,
+      });
+    }
+
+    if (priceListing || generalComboListing || generalProductListing || directProductSearch) {
+      const searchQuery = comboIntent
+        ? "combo"
+        : (directProductSearch && !priceListing ? extractProductSearchQuery(message) : "");
+      const products = await searchProducts({
+        query: searchQuery,
+        minPrice: priceRange?.minPrice ?? undefined,
+        maxPrice: priceRange?.maxPrice ?? undefined,
+        inStock: true,
+        sortByPrice: Boolean(priceRange),
+        limit: 50,
+      });
+
+      const rangeLabel = priceRange?.minPrice != null && priceRange?.maxPrice != null
+        ? `between ₹${priceRange.minPrice} and ₹${priceRange.maxPrice}`
+        : priceRange?.maxPrice != null
+          ? `at or below ₹${priceRange.maxPrice}`
+          : priceRange?.minPrice != null
+            ? `at or above ₹${priceRange.minPrice}`
+            : "";
+      const noun = comboIntent ? "combo packs" : "products";
+      const responseText = products.length
+        ? rangeLabel
+          ? `Here are the in-stock ${noun} priced ${rangeLabel}.`
+          : comboIntent
+            ? "Here are our currently available combo packs. You can view their prices, images and stock details below."
+            : searchQuery
+              ? `Here are the available products matching ${searchQuery}.`
+              : "Here are the products currently available in our catalogue."
+        : rangeLabel
+          ? `I couldn't find any in-stock ${noun} priced ${rangeLabel}.`
+          : searchQuery
+            ? `I couldn't find any in-stock products matching ${searchQuery}.`
+            : comboIntent
+              ? "There are currently no available combo packs."
+              : "There are currently no matching in-stock products.";
+
+      return res.json({ success: true, response: responseText, products, order: null });
+    }
+
+    // All other AI-assisted requests require the configured Groq API key.
     if (!process.env.GROQ_API_KEY) {
       return res.status(503).json({
         success: false,
@@ -320,9 +551,6 @@ export const customerChat = async (req, res) => {
         order: null,
       });
     }
-
-    const history = sanitizeHistory(req.body?.history);
-    const recentProducts = await getRecentProductContext(history);
 
     const messages = [
       {
@@ -368,6 +596,17 @@ Rules:
     by the database. Mention expiry only when an expiry date is provided.
 20. If search_coupons returns zero coupons, say that there are currently no
     visible, active, unexpired coupons available.
+21. For combo listing requests, use the actual MongoDB product results.
+22. Never invent combo names, prices, MRP, stock or included products.
+23. For product follow-up questions, use the previously retrieved
+    product context and identify products by their actual IDs.
+24. If the requested product information is not available in the
+    database, clearly say that you cannot verify it.
+25. Do not claim that all combos are available unless their current
+    stock has been checked.
+26. The Product schema uses price as the base selling price and cutPrice as the crossed/MRP-style price. For cards, the first variant's price is displayed when present; otherwise the product price is displayed.
+27. Never treat cutPrice as the selling price.
+28. Never state that a product is within a requested price range unless its displayed selling price satisfies every boundary.
         `.trim(),
       },
       ...history.map(({ role, content }) => ({ role, content })),
@@ -448,7 +687,7 @@ Rules:
           verifiedOrder = result;
         }
       } catch (error) {
-        console.error("Customer assistant tool failed:", toolName);
+        console.error("Customer assistant tool failed:", { toolName, message: error.message, providerError: error.response?.data || null });
         result = {
           error: "We could not complete this request. Please try again.",
         };
@@ -483,10 +722,12 @@ Rules:
       order: verifiedOrder,
     });
   } catch (error) {
-    console.error(
-      "CUSTOMER CHAT ERROR:",
-      error.response?.status || error.code || error.message
-    );
+    console.error("CUSTOMER CHAT ERROR:", {
+      status: error.response?.status,
+      code: error.code,
+      message: error.message,
+      providerError: error.response?.data || null,
+    });
 
     return res.status(500).json({
       success: false,
