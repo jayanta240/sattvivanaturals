@@ -8,7 +8,7 @@ const SAMPLE_DELIVERY_FEES = { combo4: 100, combo5: 100, combo6: 150 };
 const getSampleComboKey = (product) => {
   const slug = String(product?.slug || "").toLowerCase().replace(/[^a-z0-9]/g, "");
   if (SAMPLE_DELIVERY_FEES[slug] !== undefined) return slug;
-  const match = String(product?.title || product?.name || "").match(/\\bcombo\\s*([456])\\b/i);
+  const match = String(product?.title || product?.name || "").match(/\bcombo\s*([456])\b/i);
   return match ? `combo${match[1]}` : null;
 };
 
