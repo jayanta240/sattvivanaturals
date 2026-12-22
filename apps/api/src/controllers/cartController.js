@@ -9,8 +9,8 @@ const getSamplePackCode = (product = {}) => {
   const slug = String(product.slug || "").toLowerCase().replace(/[^a-z0-9]/g, "");
   const legacy = { combo4: "sample-combo-1", combo5: "sample-combo-2", combo6: "sample-combo-3" };
   if (legacy[slug]) return legacy[slug];
-  const match = \`\${product.title || product.name || ""} \${product.slug || ""}\`.match(/(?:sample\s*)?combo\s*([123])\b/i);
-  return match ? \`sample-combo-\${match[1]}\` : null;
+  const match = `${product.title || product.name || ""} ${product.slug || ""}`.match(/(?:sample\s*)?combo\s*([123])\b/i);
+  return match ? `sample-combo-${match[1]}` : null;
 };
 
 const SAMPLE_PACK_DELIVERY_FEES = {
