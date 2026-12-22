@@ -152,6 +152,13 @@ export const addToCart = async (req, res) => {
     const requestedQuantity =
       (existingItem?.quantity || 0) + itemQuantity;
 
+    if (isSample && requestedQuantity > 1) {
+      return res.status(400).json({
+        success: false,
+        message: "For more sample packs contact Sattviva Naturals",
+      });
+    }
+
     if (requestedQuantity > availableStock) {
       return res.status(400).json({
         success: false,
