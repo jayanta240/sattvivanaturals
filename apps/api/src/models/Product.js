@@ -17,6 +17,14 @@ const productSchema = new mongoose.Schema(
       sparse: true,
     },
 
+    // Stable identity for sample combos; independent of editable title and URL slug.
+    samplePackCode: {
+      type: String,
+      enum: ["", "sample-combo-1", "sample-combo-2", "sample-combo-3"],
+      default: "",
+      index: true,
+    },
+
     // Admin-controlled storefront ordering: lower numbers appear first.
     displayOrder: {
       type: Number,
