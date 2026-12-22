@@ -150,7 +150,7 @@ export const addToCart = async (req, res) => {
     const isSample = Boolean(sampleKey);
     const existingSampleSlugs = new Set((cart?.items || []).map((item) => getSamplePackCode(item.product)).filter(Boolean));
     const hasSample = existingSampleSlugs.size > 0;
-    const hasRegular = (cart?.items || []).some((item) => item.product && !getSampleComboKey(item.product));
+    const hasRegular = (cart?.items || []).some((item) => item.product && !getSamplePackCode(item.product));
     if ((isSample && hasRegular) || (!isSample && hasSample)) return res.status(400).json({ success: false, message: "Sample combos cannot be ordered with regular products. Please place a separate order." });
     if (isSample && itemQuantity > 1) return res.status(400).json({ success: false, message: "For more sample packs contact Sattviva Naturals" });
     if (isSample && !existingSampleSlugs.has(sampleKey) && existingSampleSlugs.size >= 2) return res.status(400).json({ success: false, message: "You can select only two different sample combos per order." });
