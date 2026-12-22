@@ -1,5 +1,16 @@
 import Coupon from "../models/Coupon.js";
 
+const getEffectiveMinimumAmount = (coupon) =>
+  String(coupon?.code || "").trim().toUpperCase() === "SATTVIVA15"
+    ? 250
+    : Number(coupon?.minimumAmount) || 0;
+
+const serializeCouponForDisplay = (coupon) => {
+  const value = coupon.toObject ? coupon.toObject() : { ...coupon };
+  value.minimumAmount = getEffectiveMinimumAmount(value);
+  return value;
+};
+
 export const createCoupon = async (
   req,
   res
@@ -37,7 +48,7 @@ export const getVisibleCoupons =
 
       res.status(200).json({
         success: true,
-        coupons,
+        coupons: coupons.map(serializeCouponForDisplay),
       });
     } catch (error) {
       res.status(500).json({
@@ -87,12 +98,18 @@ export const applyCoupon = async (req, res) => {
       });
     }
 
-    const minimumAmount = Number(coupon.minimumAmount) || 0;
+    const isSattviva15 = code === "SATTVIVA15";
+    const minimumAmount = getEffectiveMinimumAmount(coupon);
+    const belowMinimum = isSattviva15
+      ? amount <= minimumAmount
+      : amount < minimumAmount;
 
-    if (amount < minimumAmount) {
+    if (belowMinimum) {
       return res.status(400).json({
         success: false,
-        message: `Minimum order amount is ₹${minimumAmount}`,
+        message: isSattviva15
+          ? "SATTVIVA15 is valid only on product orders above ₹250"
+          : `Minimum order amount is ₹${minimumAmount}`,
       });
     }
 
@@ -116,7 +133,7 @@ export const applyCoupon = async (req, res) => {
       success: true,
       discount,
       finalAmount: amount - discount,
-      coupon,
+      coupon: serializeCouponForDisplay(coupon),
     });
   } catch (error) {
     res.status(500).json({
