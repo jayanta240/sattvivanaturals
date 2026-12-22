@@ -87,7 +87,7 @@ export const buildCheckoutQuote = async ({
   const regularItems = sourceItems.filter(({ product }) => getSampleDeliveryFee(product) === undefined);
   if (sampleItems.length && regularItems.length) throw new Error("Sample combos cannot be ordered with regular products. Please place a separate order.");
   if (sampleItems.length > 2) throw new Error("You can select a maximum of two different sample combos.");
-  if (new Set(sampleItems.map(({ product }) => getSampleComboKey(product))).size !== sampleItems.length) throw new Error("Please contact for more sample packs");
+  if (new Set(sampleItems.map(({ product }) => getSamplePackCode(product))).size !== sampleItems.length) throw new Error("Please contact for more sample packs");
 
   for (const item of sourceItems) {
     const product = item.product;
