@@ -61,7 +61,14 @@ export const buildCheckoutQuote = async ({
     throw new Error("Checkout items are required");
   }
   let subtotal = 0;
+  let deliveryCharge = 0;
   const items = [];
+  const sampleDelivery = { combo4: 100, combo5: 100, combo6: 150 };
+  const sampleItems = sourceItems.filter(({ product }) => sampleDelivery[String(product?.slug || "").toLowerCase()] !== undefined);
+  const regularItems = sourceItems.filter(({ product }) => sampleDelivery[String(product?.slug || "").toLowerCase()] === undefined);
+  if (sampleItems.length && regularItems.length) throw new Error("Sample combos cannot be ordered with regular products. Please place a separate order.");
+  if (sampleItems.length > 2) throw new Error("You can select a maximum of two different sample combos.");
+  if (new Set(sampleItems.map(({ product }) => String(product?.slug || "").toLowerCase())).size !== sampleItems.length) throw new Error("Please contact for more sample packs");
 
   for (const item of sourceItems) {
     const product = item.product;
@@ -71,9 +78,10 @@ export const buildCheckoutQuote = async ({
       throw new Error("A product is unavailable");
     }
 
-    if (!Number.isSafeInteger(itemQuantity) || itemQuantity <= 0) {
-      throw new Error("Invalid product quantity");
-    }
+    if (!Number.isSafeInteger(itemQuantity) || itemQuantity <= 0) throw new Error("Invalid product quantity");
+    const sampleFee = sampleDelivery[String(product.slug || "").toLowerCase()];
+    if (sampleFee !== undefined && itemQuantity > 1) throw new Error("Please contact for more sample packs");
+    if (sampleFee !== undefined) deliveryCharge += sampleFee;
 
     const selectedVariantId =
       item.variantId &&
@@ -172,7 +180,7 @@ export const buildCheckoutQuote = async ({
     );
   }
 
-  const totalAmount = money(subtotal - appliedDiscount);
+  const totalAmount = money(subtotal - appliedDiscount + deliveryCharge);
 
   if (totalAmount <= 0) {
     throw new Error("Invalid order total");
@@ -181,6 +189,7 @@ export const buildCheckoutQuote = async ({
   return {
     items,
     subtotal,
+    deliveryCharge: money(deliveryCharge),
     discount: appliedDiscount,
     totalAmount,
     couponCode: normalizedCouponCode,
