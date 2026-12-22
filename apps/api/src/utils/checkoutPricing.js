@@ -142,9 +142,21 @@ export const buildCheckoutQuote = async ({
       throw new Error("This coupon has expired");
     }
 
-    if (subtotal < Number(coupon.minimumAmount || 0)) {
+    // SATTVIVA15 requires a product subtotal strictly greater than ₹250.
+    // Shipping/delivery charges are deliberately excluded from subtotal.
+    const isSattviva15 = normalizedCouponCode === "SATTVIVA15";
+    const minimumAmount = isSattviva15
+      ? 250
+      : Number(coupon.minimumAmount || 0);
+    const belowMinimum = isSattviva15
+      ? subtotal <= minimumAmount
+      : subtotal < minimumAmount;
+
+    if (belowMinimum) {
       throw new Error(
-        `Minimum order amount is ₹${coupon.minimumAmount}`
+        isSattviva15
+          ? "SATTVIVA15 is valid only on product orders above ₹250"
+          : `Minimum order amount is ₹${minimumAmount}`
       );
     }
 
