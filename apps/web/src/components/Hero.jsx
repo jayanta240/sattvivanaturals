@@ -635,7 +635,7 @@ const Hero = () => {
                 <h3 className="relative z-10 mt-1 font-serif text-[28px] md:text-[clamp(22px,2vw,32px)] leading-tight font-bold text-[#164531]">{discountLabel}</h3>
                 <p className="relative z-10 mt-2 text-xs text-[#696b5b]">Use code</p>
                 <p className="relative z-10 mt-1 max-w-full break-all font-serif text-lg md:text-base lg:text-lg font-bold tracking-[0.12em] text-[#94712c]">{coupon.code}</p>
-                {Number(coupon.minimumAmount) > 0 && <p className="relative z-10 mt-2 text-[11px] text-[#777565]">On orders above ₹{Number(coupon.minimumAmount).toLocaleString("en-IN")}</p>}
+                {Number(coupon.code?.toUpperCase() === "SATTVIVA15" ? 250 : coupon.minimumAmount) > 0 && <p className="relative z-10 mt-2 text-[11px] text-[#777565]">On orders above ₹{Number(coupon.code?.toUpperCase() === "SATTVIVA15" ? 250 : coupon.minimumAmount).toLocaleString("en-IN")}</p>}
                 <button type="button" onClick={handleCopyCoupon} className="relative z-10 mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-[#164b35] px-3 py-2.5 text-xs font-bold text-white shadow-[0_6px_15px_rgba(22,75,53,0.18)] transition hover:bg-[#0e3928] focus:outline-none focus:ring-2 focus:ring-[#c6a85c]">
                   {copiedCoupon ? <Check size={15} /> : <Copy size={15} />} {copiedCoupon ? "Code copied" : "Copy offer code"}
                 </button>
