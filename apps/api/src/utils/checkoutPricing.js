@@ -7,7 +7,25 @@ import razorpay from "../config/razorpay.js";
 const money = (value) =>
   Math.round((Number(value) + Number.EPSILON) * 100) / 100;
 
-const SAMPLE_DELIVERY_FEES = { combo4: 100, combo5: 100, combo6: 150 };
+const getSamplePackCode = (product = {}) => {
+  const explicit = String(product.samplePackCode || "").toLowerCase();
+  if (["sample-combo-1", "sample-combo-2", "sample-combo-3"].includes(explicit)) return explicit;
+  const slug = String(product.slug || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const legacy = { combo4: "sample-combo-1", combo5: "sample-combo-2", combo6: "sample-combo-3" };
+  if (legacy[slug]) return legacy[slug];
+  const match = \`\${product.title || product.name || ""} \${product.slug || ""}\`.match(/(?:sample\s*)?combo\s*([123])\b/i);
+  return match ? \`sample-combo-\${match[1]}\` : null;
+};
+
+const SAMPLE_PACK_DELIVERY_FEES = {
+  "sample-combo-1": 100,
+  "sample-combo-2": 100,
+  "sample-combo-3": 150,
+};
+const getSampleDeliveryFee = (product) => {
+  const key = getSamplePackCode(product);
+  return key ? SAMPLE_PACK_DELIVERY_FEES[key] : undefined;
+};
 
 const getSampleComboKey = (product) => {
   const slug = String(product?.slug || "").toLowerCase().replace(/[^a-z0-9]/g, "");
