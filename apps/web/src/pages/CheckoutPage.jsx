@@ -1713,7 +1713,9 @@ const CheckoutPage = () => {
 
                               {" "}above ₹
                               {
-                                coupon.minimumAmount
+                                coupon.code?.toUpperCase() === "SATTVIVA15"
+                                  ? 250
+                                  : coupon.minimumAmount
                               }
                             </p>
                           </div>
