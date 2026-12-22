@@ -59,6 +59,9 @@ const orderSchema = new mongoose.Schema(
       required: true,
     },
 
+    subtotal: { type: Number, default: 0 },
+    deliveryCharge: { type: Number, default: 0 },
+
     orderStatus: {
       type: String,
       enum: [
