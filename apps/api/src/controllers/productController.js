@@ -15,6 +15,13 @@ const normalizeProductData = (body = {}) => {
   const data = { ...body };
 
   data.slug = createProductSlug(data.slug || data.title);
+  const explicitSampleCode = String(data.samplePackCode || "").toLowerCase();
+  const sampleMatch = `${data.title || ""} ${data.slug || ""}`.match(/(?:sample\s*)?combo\s*([123])\b/i);
+  const legacySlug = { combo4: "sample-combo-1", combo5: "sample-combo-2", combo6: "sample-combo-3" };
+  data.samplePackCode = ["sample-combo-1", "sample-combo-2", "sample-combo-3"].includes(explicitSampleCode)
+    ? explicitSampleCode
+    : legacySlug[String(data.slug || "").toLowerCase().replace(/[^a-z0-9]/g, "")]
+      || (sampleMatch ? `sample-combo-${sampleMatch[1]}` : "");
 
   if (Array.isArray(data.variants) && data.variants.length > 0) {
     const validVariants = data.variants.filter(
