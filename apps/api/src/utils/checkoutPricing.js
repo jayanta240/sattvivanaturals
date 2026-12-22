@@ -9,15 +9,16 @@ const money = (value) =>
 
 const SAMPLE_DELIVERY_FEES = { combo4: 100, combo5: 100, combo6: 150 };
 
-const getSampleDeliveryFee = (product) => {
+const getSampleComboKey = (product) => {
   const slug = String(product?.slug || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (SAMPLE_DELIVERY_FEES[slug] !== undefined) return slug;
   const title = String(product?.title || product?.name || "");
-  const match = title.match(/\\bcombo\\s*([456])\\b/i);
-  const key = SAMPLE_DELIVERY_FEES[slug] !== undefined
-    ? slug
-    : match
-      ? `combo${match[1]}`
-      : null;
+  const match = title.match(/\bcombo\s*([456])\b/i);
+  return match ? `combo${match[1]}` : null;
+};
+
+const getSampleDeliveryFee = (product) => {
+  const key = getSampleComboKey(product);
   return key ? SAMPLE_DELIVERY_FEES[key] : undefined;
 };
 
@@ -81,7 +82,7 @@ export const buildCheckoutQuote = async ({
   const regularItems = sourceItems.filter(({ product }) => getSampleDeliveryFee(product) === undefined);
   if (sampleItems.length && regularItems.length) throw new Error("Sample combos cannot be ordered with regular products. Please place a separate order.");
   if (sampleItems.length > 2) throw new Error("You can select a maximum of two different sample combos.");
-  if (new Set(sampleItems.map(({ product }) => String(product?.slug || "").toLowerCase())).size !== sampleItems.length) throw new Error("Please contact for more sample packs");
+  if (new Set(sampleItems.map(({ product }) => getSampleComboKey(product))).size !== sampleItems.length) throw new Error("Please contact for more sample packs");
 
   for (const item of sourceItems) {
     const product = item.product;
