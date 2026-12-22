@@ -5,6 +5,23 @@ import { toast } from "react-toastify";
 
 const API = import.meta.env.VITE_API_URL;
 
+const getSamplePackCode = (product = {}) => {
+  const explicit = String(product.samplePackCode || "").toLowerCase();
+  if (["sample-combo-1", "sample-combo-2", "sample-combo-3"].includes(explicit)) return explicit;
+  const slug = String(product.slug || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const legacy = { combo4: "sample-combo-1", combo5: "sample-combo-2", combo6: "sample-combo-3" };
+  if (legacy[slug]) return legacy[slug];
+  const match = \`\${product.title || product.name || ""} \${product.slug || ""}\`.match(/(?:sample\s*)?combo\s*([123])\b/i);
+  return match ? \`sample-combo-\${match[1]}\` : null;
+};
+
+const SAMPLE_PACK_DELIVERY_FEES = {
+  "sample-combo-1": 100,
+  "sample-combo-2": 100,
+  "sample-combo-3": 150,
+};
+
+
 const emptyAddress = {
   fullName: "",
   email: "",
@@ -371,10 +388,12 @@ const CheckoutPage = () => {
   // CALCULATE SUBTOTAL
   // =====================================================
 
-  const sampleDelivery = { combo4: 100, combo5: 100, combo6: 150 };
-  const isSampleOrder = checkoutItems.length > 0 && checkoutItems.every(item => Object.prototype.hasOwnProperty.call(sampleDelivery, String(item.product?.slug || "").toLowerCase()));
-  const deliveryCharge = isSampleOrder ? checkoutItems.reduce((sum, item) => sum + sampleDelivery[String(item.product?.slug || "").toLowerCase()], 0) : 0;
-  const hasMixedSampleCart = checkoutItems.some(item => Object.prototype.hasOwnProperty.call(sampleDelivery, String(item.product?.slug || "").toLowerCase())) && !isSampleOrder;
+  const sampleCodes = checkoutItems.map((item) => getSamplePackCode(item.product));
+  const isSampleOrder = checkoutItems.length > 0 && sampleCodes.every(Boolean);
+  const deliveryCharge = isSampleOrder
+    ? checkoutItems.reduce((sum, item) => sum + SAMPLE_PACK_DELIVERY_FEES[getSamplePackCode(item.product)], 0)
+    : 0;
+  const hasMixedSampleCart = sampleCodes.some(Boolean) && !isSampleOrder;
 
   const subtotal = checkoutItems.reduce(
     (sum, item) => {
