@@ -313,7 +313,15 @@ const [uploading, setUploading] = useState(false);
     setFormData({
       title: product.title || "",
       slug: product.slug || "",
-      samplePackCode: product.samplePackCode || "",
+      samplePackCode: product.samplePackCode || ({
+        combo4: "sample-combo-1",
+        combo5: "sample-combo-2",
+        combo6: "sample-combo-3",
+      }[String(product.slug || "").toLowerCase().replace(/[^a-z0-9]/g, "")] || (
+        String(product.title || "").match(/(?:sample\s*)?combo\s*([123])\b/i)
+          ? `sample-combo-${String(product.title || "").match(/(?:sample\s*)?combo\s*([123])\b/i)[1]}`
+          : ""
+      )),
       displayOrder: product.displayOrder ?? 9999,
       description: product.description || "",
       category: product.category || "",
