@@ -514,29 +514,24 @@ function ProductDetailPage() {
   // QUANTITY
   // ==========================================
 
-  const handleQuantityChange =
-    useCallback((amount) => {
-      setQuantity(
-        (previousQuantity) => {
-          const newQuantity =
-            previousQuantity +
-            amount;
+  const handleQuantityChange = useCallback((amount) => {
+    const isSamplePack = ["combo4", "combo5", "combo6"].includes(
+      String(product?.slug || "").toLowerCase()
+    );
 
-          if (["combo4", "combo5", "combo6"].includes(String(product?.slug || "").toLowerCase()) && amount > 0 && newQuantity > 1) {
-            toast({ variant: "destructive", title: "Sample pack quantity limit", description: "For more sample packs contact Sattviva Naturals" });
-            return 1;
-          }
+    if (isSamplePack && amount > 0 && quantity + amount > 1) {
+      toast({
+        variant: "destructive",
+        title: "Sample pack quantity limit",
+        description: "For more sample packs contact Sattviva Naturals",
+      });
+      return;
+    }
 
-          if (
-            newQuantity < 1
-          ) {
-            return 1;
-          }
-
-          return newQuantity;
-        }
-      );
-    }, [product, toast]);
+    setQuantity((previousQuantity) =>
+      Math.max(1, previousQuantity + amount)
+    );
+  }, [product?.slug, quantity, toast]);
 
   // ==========================================
   // IMAGE NAVIGATION
