@@ -129,9 +129,15 @@ export const addToCart = async (req, res) => {
       ? Number(selectedVariant.stock)
       : Number(product.stock);
 
-    const cart = await Cart.findOne({
-      user: req.user.userId,
-    });
+    const cart = await Cart.findOne({ user: req.user.userId }).populate("items.product");
+    const sampleSlugs = ["combo4", "combo5", "combo6"];
+    const isSample = sampleSlugs.includes(String(product.slug || "").toLowerCase());
+    const existingSampleSlugs = new Set((cart?.items || []).filter(item => item.product && sampleSlugs.includes(String(item.product.slug || "").toLowerCase())).map(item => String(item.product.slug).toLowerCase()));
+    const hasSample = existingSampleSlugs.size > 0;
+    const hasRegular = (cart?.items || []).some(item => item.product && !sampleSlugs.includes(String(item.product.slug || "").toLowerCase()));
+    if ((isSample && hasRegular) || (!isSample && hasSample)) return res.status(400).json({ success: false, message: "Sample combos cannot be ordered with regular products. Please place a separate order." });
+    if (isSample && itemQuantity > 1) return res.status(400).json({ success: false, message: "For more sample packs contact Sattviva Naturals" });
+    if (isSample && !existingSampleSlugs.has(String(product.slug).toLowerCase()) && existingSampleSlugs.size >= 2) return res.status(400).json({ success: false, message: "You can select only two different sample combos per order." });
 
     const existingItem = cart?.items.find((item) => {
       const sameProduct =
@@ -273,6 +279,9 @@ export const updateCartItem = async (req, res) => {
         message: "Product not found",
       });
     }
+
+    const isSample = ["combo4", "combo5", "combo6"].includes(String(product.slug || "").toLowerCase());
+    if (isSample && itemQuantity > 1) return res.status(400).json({ success: false, message: "For more sample packs contact Sattviva Naturals" });
 
     const variant = item.variantId
       ? product.variants.id(item.variantId)
