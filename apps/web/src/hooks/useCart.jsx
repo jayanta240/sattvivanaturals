@@ -274,6 +274,11 @@ setCartItems(formattedItems);
   const removeFromCart = useCallback(
     async (variantId) => {
   
+      const sampleSlugs = ["combo4", "combo5", "combo6"];
+      const targetItem = cartItems.find(item => (item.variant.id || item.variant._id).toString() === variantId.toString());
+      if (targetItem && sampleSlugs.includes(String(targetItem.product?.slug || "").toLowerCase()) && quantity > 1) {
+        throw new Error("For more sample packs contact Sattviva Naturals");
+      }
       try {
   
         const token =
@@ -448,7 +453,7 @@ setCartItems(formattedItems);
       }
   
     },
-    []
+    [cartItems]
   );
 
   const clearCart = useCallback(() => {
