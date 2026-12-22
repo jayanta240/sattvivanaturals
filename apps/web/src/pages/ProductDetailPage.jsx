@@ -749,6 +749,10 @@ function ProductDetailPage() {
       )
     : null;
 
+  const sampleDeliveryFees = { combo4: 100, combo5: 100, combo6: 150 };
+  const sampleDeliveryFee = sampleDeliveryFees[String(product.slug || "").toLowerCase()];
+  const isSamplePack = sampleDeliveryFee !== undefined;
+
   const price =
     `₹${
       selectedVariant?.price ??
@@ -1526,6 +1530,14 @@ function ProductDetailPage() {
               <p className="mb-6 -mt-4 text-sm font-semibold leading-tight text-[#168044]">
                 Get it for ₹{couponPrice.toLocaleString("en-IN")}
               </p>
+            )}
+
+            {isSamplePack && (
+              <div className="mb-6 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+                <p className="font-bold">Free sample pack — ₹0</p>
+                <p className="mt-1">A delivery charge of ₹{sampleDeliveryFee} applies to this sample combo and will be added at checkout. The sample pack is limited to one per order.</p>
+                <p className="mt-1 text-amber-800">Sample combos must be ordered separately from regular products. You can choose up to two different sample combos in one order.</p>
+              </div>
             )}
 
             {/* QUANTITY */}
