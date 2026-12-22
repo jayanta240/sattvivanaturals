@@ -7,6 +7,20 @@ import razorpay from "../config/razorpay.js";
 const money = (value) =>
   Math.round((Number(value) + Number.EPSILON) * 100) / 100;
 
+const SAMPLE_DELIVERY_FEES = { combo4: 100, combo5: 100, combo6: 150 };
+
+const getSampleDeliveryFee = (product) => {
+  const slug = String(product?.slug || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const title = String(product?.title || product?.name || "");
+  const match = title.match(/\\bcombo\\s*([456])\\b/i);
+  const key = SAMPLE_DELIVERY_FEES[slug] !== undefined
+    ? slug
+    : match
+      ? `combo${match[1]}`
+      : null;
+  return key ? SAMPLE_DELIVERY_FEES[key] : undefined;
+};
+
 export const buildCheckoutQuote = async ({
   userId,
   productId,
@@ -63,9 +77,8 @@ export const buildCheckoutQuote = async ({
   let subtotal = 0;
   let deliveryCharge = 0;
   const items = [];
-  const sampleDelivery = { combo4: 100, combo5: 100, combo6: 150 };
-  const sampleItems = sourceItems.filter(({ product }) => sampleDelivery[String(product?.slug || "").toLowerCase()] !== undefined);
-  const regularItems = sourceItems.filter(({ product }) => sampleDelivery[String(product?.slug || "").toLowerCase()] === undefined);
+  const sampleItems = sourceItems.filter(({ product }) => getSampleDeliveryFee(product) !== undefined);
+  const regularItems = sourceItems.filter(({ product }) => getSampleDeliveryFee(product) === undefined);
   if (sampleItems.length && regularItems.length) throw new Error("Sample combos cannot be ordered with regular products. Please place a separate order.");
   if (sampleItems.length > 2) throw new Error("You can select a maximum of two different sample combos.");
   if (new Set(sampleItems.map(({ product }) => String(product?.slug || "").toLowerCase())).size !== sampleItems.length) throw new Error("Please contact for more sample packs");
@@ -79,7 +92,7 @@ export const buildCheckoutQuote = async ({
     }
 
     if (!Number.isSafeInteger(itemQuantity) || itemQuantity <= 0) throw new Error("Invalid product quantity");
-    const sampleFee = sampleDelivery[String(product.slug || "").toLowerCase()];
+    const sampleFee = getSampleDeliveryFee(product);
     if (sampleFee !== undefined && itemQuantity > 1) throw new Error("Please contact for more sample packs");
     if (sampleFee !== undefined) deliveryCharge += sampleFee;
 
@@ -182,8 +195,13 @@ export const buildCheckoutQuote = async ({
 
   const totalAmount = money(subtotal - appliedDiscount + deliveryCharge);
 
-  if (totalAmount <= 0) {
-    throw new Error("Invalid order total");
+  if (!Number.isFinite(totalAmount) || totalAmount <= 0) {
+    const hasFreeSample = items.some((item) => item.price === 0);
+    throw new Error(
+      hasFreeSample
+        ? "Sample pack delivery charge could not be calculated. Please refresh your cart and try again."
+        : "Invalid order total"
+    );
   }
 
   return {
