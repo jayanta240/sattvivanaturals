@@ -825,6 +825,17 @@ const CheckoutPage = () => {
       return;
     }
 
+    // SATTVIVA15 requires a product subtotal strictly above ₹250.
+    // Shipping charges are excluded from this subtotal.
+    if (trimmedCode === "SATTVIVA15" && subtotal <= 250) {
+      toast.error(
+        "SATTVIVA15 is valid on product orders above ₹250. Add ₹" +
+          (251 - Math.floor(subtotal)).toLocaleString("en-IN") +
+          " more in products to use this offer."
+      );
+      return;
+    }
+
     try {
       const response = await fetch(
         `${API}/coupons/apply`,
@@ -1742,6 +1753,14 @@ const CheckoutPage = () => {
                 }
                 className="w-full border rounded-xl p-3 outline-none focus:ring-2 focus:ring-green-500"
               />
+
+              {couponCode.trim().toUpperCase() === "SATTVIVA15" && (
+                <p className={`mt-2 text-xs ${subtotal > 250 ? "text-green-700" : "text-amber-700"}`}>
+                  {subtotal > 250
+                    ? "Your product subtotal qualifies for 15% OFF with SATTVIVA15."
+                    : `Add ₹${(251 - Math.floor(subtotal)).toLocaleString("en-IN")} more in products to unlock 15% OFF. Offer applies above ₹250; delivery charges do not count.`}
+                </p>
+              )}
 
               <div className="flex gap-3 mt-3">
                 <button
