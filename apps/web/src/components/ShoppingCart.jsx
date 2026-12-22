@@ -220,11 +220,17 @@ const ShoppingCart = ({
                       </div>
 
                       <Button
-                        onClick={() =>
-                          removeFromCart(
-                            item.variant.id
-                          )
-                        }
+                        onClick={async () => {
+                          try {
+                            await removeFromCart(item.variant.id);
+                          } catch (error) {
+                            toast({
+                              variant: "destructive",
+                              title: "Unable to remove item",
+                              description: error.message || "Please try again.",
+                            });
+                          }
+                        }}
                         size="sm"
                         variant="ghost"
                         className="text-destructive hover:text-destructive/90 text-xs h-auto p-0"
