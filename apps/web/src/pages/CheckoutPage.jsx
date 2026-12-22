@@ -808,9 +808,23 @@ const CheckoutPage = () => {
 
     setErrorState(newErrors);
 
-    return (
-      Object.keys(newErrors).length === 0
-    );
+    // Bring the first invalid field into view so the checkout does not
+    // appear unresponsive when validation prevents the order request.
+    const firstInvalidField = Object.keys(newErrors)[0];
+    if (firstInvalidField) {
+      window.setTimeout(() => {
+        const field = document.querySelector(
+          `[name="${firstInvalidField}"]`
+        );
+        field?.scrollIntoView({
+          behavior: "smooth",
+          block: "center",
+        });
+        field?.focus({ preventScroll: true });
+      }, 0);
+    }
+
+    return Object.keys(newErrors).length === 0;
   };
 
   // =====================================================
