@@ -19,13 +19,6 @@ const SAMPLE_PACK_DELIVERY_FEES = {
   "sample-combo-3": 150,
 };
 
-const getSampleComboKey = (product) => {
-  const slug = String(product?.slug || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-  if (SAMPLE_DELIVERY_FEES[slug] !== undefined) return slug;
-  const match = String(product?.title || product?.name || "").match(/\bcombo\s*([456])\b/i);
-  return match ? `combo${match[1]}` : null;
-};
-
 // =====================================================
 // ABANDONED CART TRACKING
 // =====================================================
