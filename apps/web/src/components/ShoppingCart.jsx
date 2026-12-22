@@ -8,12 +8,16 @@ import { useNavigate } from "react-router-dom";
 
 import { useCart } from "@/hooks/useCart";
 import { Button } from "@/components/ui/button";
+import { useToast } from "@/components/ui/use-toast";
 
 const ShoppingCart = ({
   isCartOpen,
   setIsCartOpen,
 }) => {
   const navigate = useNavigate();
+  const { toast } = useToast();
+  const sampleSlugs = ["combo4", "combo5", "combo6"];
+  const isSampleItem = (item) => sampleSlugs.includes(String(item.product?.slug || "").toLowerCase());
 
   const {
     cartItems,
@@ -95,6 +99,11 @@ const ShoppingCart = ({
 
             {/* CART ITEMS */}
             <div className="flex-1 min-h-0 p-4 md:p-6 overflow-y-auto space-y-4">
+              {cartItems.length > 0 && cartItems.some(isSampleItem) && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+                  Sample packs are limited to one of each combo. For more sample packs contact Sattviva Naturals. You can select a maximum of two different sample combos per order.
+                </div>
+              )}
               {cartItems.length === 0 ? (
                 <div className="h-full flex flex-col items-center justify-center text-center px-6">
                   <ShoppingCartIcon
@@ -196,12 +205,18 @@ const ShoppingCart = ({
                         </span>
 
                         <Button
-                          onClick={() =>
-                            updateQuantity(
-                              item.variant.id,
-                              item.quantity + 1
-                            )
-                          }
+                          onClick={async () => {
+                            if (isSampleItem(item)) {
+                              toast({ variant: "destructive", title: "Sample pack quantity limit", description: "For more sample packs contact Sattviva Naturals" });
+                              return;
+                            }
+                            try {
+                              await updateQuantity(item.variant.id, item.quantity + 1);
+                            } catch (error) {
+                              toast({ variant: "destructive", title: "Unable to update quantity", description: error.message });
+                            }
+                          }}
+                          disabled={isSampleItem(item)}
                           size="sm"
                           variant="ghost"
                           className="px-2 text-card-foreground hover:bg-muted"
