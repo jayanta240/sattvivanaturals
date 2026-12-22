@@ -141,8 +141,12 @@ setCartItems(formattedItems);
         manage_inventory: false,
       };
       const variantId = (cartVariant.id || cartVariant._id).toString();
-
-        const existingItem = cartItems.find(
+      const sampleSlugs = ["combo4", "combo5", "combo6"];
+      const isSample = sampleSlugs.includes(String(product.slug || "").toLowerCase());
+      const hasSample = cartItems.some(item => sampleSlugs.includes(String(item.product?.slug || "").toLowerCase()));
+      const hasRegular = cartItems.some(item => !sampleSlugs.includes(String(item.product?.slug || "").toLowerCase()));
+      if ((isSample && hasRegular) || (!isSample && hasSample)) throw new Error("Sample combos cannot be ordered with regular products. Please place a separate order.");
+      const existingItem = cartItems.find(
           item =>
             (item.variant.id || item.variant._id).toString() ===
             variantId.toString()
