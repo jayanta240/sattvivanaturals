@@ -27,19 +27,6 @@ const getSampleDeliveryFee = (product) => {
   return key ? SAMPLE_PACK_DELIVERY_FEES[key] : undefined;
 };
 
-const getSampleComboKey = (product) => {
-  const slug = String(product?.slug || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-  if (SAMPLE_DELIVERY_FEES[slug] !== undefined) return slug;
-  const title = String(product?.title || product?.name || "");
-  const match = title.match(/\bcombo\s*([456])\b/i);
-  return match ? `combo${match[1]}` : null;
-};
-
-const getSampleDeliveryFee = (product) => {
-  const key = getSampleComboKey(product);
-  return key ? SAMPLE_DELIVERY_FEES[key] : undefined;
-};
-
 export const buildCheckoutQuote = async ({
   userId,
   productId,
