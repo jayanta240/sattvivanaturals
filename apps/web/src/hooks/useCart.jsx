@@ -147,6 +147,7 @@ setCartItems(formattedItems);
       const hasRegular = cartItems.some(item => !sampleSlugs.includes(String(item.product?.slug || "").toLowerCase()));
       if ((isSample && hasRegular) || (!isSample && hasSample)) throw new Error("Sample combos cannot be ordered with regular products. Please place a separate order.");
       const existingSampleSlugs = new Set(cartItems.filter(item => sampleSlugs.includes(String(item.product?.slug || "").toLowerCase())).map(item => String(item.product.slug).toLowerCase()));
+      if (isSample && currentCartQuantity + Number(quantity) > 1) throw new Error("For more sample packs contact Sattviva Naturals");
       if (isSample && !existingSampleSlugs.has(String(product.slug).toLowerCase()) && existingSampleSlugs.size >= 2) throw new Error("You can select only two different sample combos per order.");
       const existingItem = cartItems.find(
           item =>
@@ -275,89 +276,43 @@ setCartItems(formattedItems);
 
   const removeFromCart = useCallback(
     async (variantId) => {
-  
-      const sampleSlugs = ["combo4", "combo5", "combo6"];
-      const targetItem = cartItems.find(item => (item.variant.id || item.variant._id).toString() === variantId.toString());
-      if (targetItem && sampleSlugs.includes(String(targetItem.product?.slug || "").toLowerCase()) && quantity > 1) {
-        throw new Error("For more sample packs contact Sattviva Naturals");
-      }
-      try {
-  
-        const token =
-          localStorage.getItem("token");
-  
-  
-        // =========================
-        // GUEST CART
-        // =========================
-  
-        if (!token) {
-  
-          // FIX: removed the accidental nested `item => item =>` which made
-          // the filter callback always return a function (always truthy),
-          // so nothing was ever actually removed.
-          setCartItems(prevItems =>
-            prevItems.filter(
-              item =>
-              (item.variant.id || item.variant._id).toString() !==
-              variantId.toString()
-            )
-          );
-  
-          return;
-  
-        }
-  
-  
-        // =========================
-        // LOGGED-IN USER CART
-        // =========================
-  
-        const response = await fetch(
-          `${API}/cart/remove/${variantId}`,
-          {
-            method: "DELETE",
-  
-            headers: {
-              Authorization:
-                `Bearer ${token}`,
-            },
-          }
-        );
-  
-  
-        const data =
-          await response.json();
-  
-  
-        if (!response.ok) {
-  
-          throw new Error(
-            data.message ||
-            "Failed to remove item"
-          );
-  
-        }
-  
-  
-        setCartItems(prevItems =>
-          prevItems.filter(
-            item =>
+      const token = localStorage.getItem("token");
+
+      if (!token) {
+        setCartItems((items) =>
+          items.filter(
+            (item) =>
               (item.variant.id || item.variant._id).toString() !==
               variantId.toString()
           )
         );
-  
-  
-      } catch (error) {
-  
-        console.error(
-          "Remove cart error:",
-          error
-        );
-  
+        return;
       }
-  
+
+      try {
+        const response = await fetch(`${API}/cart/remove/${variantId}`, {
+          method: "DELETE",
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        });
+        const data = await response.json();
+
+        if (!response.ok || !data.success) {
+          throw new Error(data.message || "Failed to remove item");
+        }
+
+        setCartItems((items) =>
+          items.filter(
+            (item) =>
+              (item.variant.id || item.variant._id).toString() !==
+              variantId.toString()
+          )
+        );
+      } catch (error) {
+        console.error("Remove cart error:", error);
+        throw error;
+      }
     },
     []
   );
