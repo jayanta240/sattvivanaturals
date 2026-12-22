@@ -1685,6 +1685,20 @@ const CheckoutPage = () => {
               )}
             </div>
 
+            {isSampleOrder && (
+              <div className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+                <p className="font-semibold">Sample pack delivery information</p>
+                <p className="mt-1">Your sample pack is free. The applicable delivery charge is added separately to your order total.</p>
+                <p className="mt-1">Sample combos cannot be combined with regular products. Maximum one of each sample combo per order.</p>
+              </div>
+            )}
+            {hasMixedSampleCart && (
+              <div role="alert" className="mt-5 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+                <p className="font-semibold">Separate order required</p>
+                <p className="mt-1">Sample combos cannot be purchased together with regular products. Please remove either the sample combo or the regular products and place separate orders.</p>
+              </div>
+            )}
+
             {/* AVAILABLE COUPONS */}
 
             {visibleCoupons.length > 0 && (
