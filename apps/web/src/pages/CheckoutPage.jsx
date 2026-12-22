@@ -371,6 +371,11 @@ const CheckoutPage = () => {
   // CALCULATE SUBTOTAL
   // =====================================================
 
+  const sampleDelivery = { combo4: 100, combo5: 100, combo6: 150 };
+  const isSampleOrder = checkoutItems.length > 0 && checkoutItems.every(item => Object.prototype.hasOwnProperty.call(sampleDelivery, String(item.product?.slug || "").toLowerCase()));
+  const deliveryCharge = isSampleOrder ? checkoutItems.reduce((sum, item) => sum + sampleDelivery[String(item.product?.slug || "").toLowerCase()], 0) : 0;
+  const hasMixedSampleCart = checkoutItems.some(item => Object.prototype.hasOwnProperty.call(sampleDelivery, String(item.product?.slug || "").toLowerCase())) && !isSampleOrder;
+
   const subtotal = checkoutItems.reduce(
     (sum, item) => {
       const price =
@@ -569,7 +574,7 @@ const CheckoutPage = () => {
   useEffect(() => {
     if (!appliedCoupon || !appliedCouponData) {
       setDiscount(0);
-      setFinalAmount(subtotal);
+      setFinalAmount(subtotal + deliveryCharge);
       return;
     }
 
@@ -598,11 +603,12 @@ const CheckoutPage = () => {
     );
 
     setDiscount(newDiscount);
-    setFinalAmount(subtotal - newDiscount);
+    setFinalAmount(subtotal - newDiscount + deliveryCharge);
   }, [
     subtotal,
     appliedCoupon,
     appliedCouponData,
+    deliveryCharge,
   ]);
 
   // =====================================================
@@ -952,6 +958,8 @@ const CheckoutPage = () => {
 
   const handlePlaceOrder = async () => {
     if (isPlacingOrder) return;
+    if (hasMixedSampleCart) { toast.error("Sample combos cannot be ordered with regular products. Please place a separate order."); return; }
+    if (checkoutItems.some(item => Object.prototype.hasOwnProperty.call(sampleDelivery, String(item.product?.slug || "").toLowerCase()) && Number(item.quantity) > 1)) { toast.error("Please contact for more sample packs"); return; }
 
     const isShippingValid =
       validateAddress(
@@ -1827,6 +1835,8 @@ const CheckoutPage = () => {
                   ₹{subtotal}
                 </span>
               </div>
+
+              {isSampleOrder && <div className="flex justify-between text-amber-700"><span>Sample combo delivery charge</span><span>₹{deliveryCharge}</span></div>}
 
               <div className="flex justify-between text-red-500">
                 <span>
