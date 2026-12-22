@@ -146,6 +146,8 @@ setCartItems(formattedItems);
       const hasSample = cartItems.some(item => sampleSlugs.includes(String(item.product?.slug || "").toLowerCase()));
       const hasRegular = cartItems.some(item => !sampleSlugs.includes(String(item.product?.slug || "").toLowerCase()));
       if ((isSample && hasRegular) || (!isSample && hasSample)) throw new Error("Sample combos cannot be ordered with regular products. Please place a separate order.");
+      const existingSampleSlugs = new Set(cartItems.filter(item => sampleSlugs.includes(String(item.product?.slug || "").toLowerCase())).map(item => String(item.product.slug).toLowerCase()));
+      if (isSample && !existingSampleSlugs.has(String(product.slug).toLowerCase()) && existingSampleSlugs.size >= 2) throw new Error("You can select only two different sample combos per order.");
       const existingItem = cartItems.find(
           item =>
             (item.variant.id || item.variant._id).toString() ===
