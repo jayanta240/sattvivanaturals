@@ -172,6 +172,7 @@ const [uploading, setUploading] = useState(false);
   const emptyForm = () => ({
     title: "",
     slug: "",
+    samplePackCode: "",
     displayOrder: "9999",
     description: "",
     category: "",
@@ -312,6 +313,7 @@ const [uploading, setUploading] = useState(false);
     setFormData({
       title: product.title || "",
       slug: product.slug || "",
+      samplePackCode: product.samplePackCode || "",
       displayOrder: product.displayOrder ?? 9999,
       description: product.description || "",
       category: product.category || "",
@@ -579,6 +581,17 @@ const uploadUseImage = async (file, index) => {
     }
     className="border p-2 w-full"
   />
+
+  <label className="block text-sm font-medium text-gray-700">
+    Sample combo identity (leave as None for regular products)
+    <select value={formData.samplePackCode || ""} onChange={(event) => setFormData({ ...formData, samplePackCode: event.target.value })} className="border p-2 w-full mt-1 rounded">
+      <option value="">None — Regular Product</option>
+      <option value="sample-combo-1">Sample Combo1 — ₹100 delivery</option>
+      <option value="sample-combo-2">Sample Combo2 — ₹100 delivery</option>
+      <option value="sample-combo-3">Sample Combo3 — ₹150 delivery</option>
+    </select>
+    <span className="mt-1 block text-xs text-gray-500">This identity stays fixed even if you change the product title or URL.</span>
+  </label>
 
   <label className="block text-sm font-medium text-gray-700">
     SEO product URL
