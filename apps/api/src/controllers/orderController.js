@@ -614,6 +614,7 @@ export const createRazorpayOrder = async (req, res) => {
       order: razorpayOrder,
       amount: quote.totalAmount,
       subtotal: quote.subtotal,
+      deliveryCharge: quote.deliveryCharge,
       discount: quote.discount,
     });
   } catch (error) {
