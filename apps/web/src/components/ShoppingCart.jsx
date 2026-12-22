@@ -10,14 +10,30 @@ import { useCart } from "@/hooks/useCart";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 
+const getSamplePackCode = (product = {}) => {
+  const explicit = String(product.samplePackCode || "").toLowerCase();
+  if (["sample-combo-1", "sample-combo-2", "sample-combo-3"].includes(explicit)) return explicit;
+  const slug = String(product.slug || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const legacy = { combo4: "sample-combo-1", combo5: "sample-combo-2", combo6: "sample-combo-3" };
+  if (legacy[slug]) return legacy[slug];
+  const match = \`\${product.title || product.name || ""} \${product.slug || ""}\`.match(/(?:sample\s*)?combo\s*([123])\b/i);
+  return match ? \`sample-combo-\${match[1]}\` : null;
+};
+
+const SAMPLE_PACK_DELIVERY_FEES = {
+  "sample-combo-1": 100,
+  "sample-combo-2": 100,
+  "sample-combo-3": 150,
+};
+
+
 const ShoppingCart = ({
   isCartOpen,
   setIsCartOpen,
 }) => {
   const navigate = useNavigate();
   const { toast } = useToast();
-  const sampleSlugs = ["combo4", "combo5", "combo6"];
-  const isSampleItem = (item) => sampleSlugs.includes(String(item.product?.slug || "").toLowerCase());
+  const isSampleItem = (item) => Boolean(getSamplePackCode(item.product));
 
   const {
     cartItems,
