@@ -522,7 +522,7 @@ function ProductDetailPage() {
             previousQuantity +
             amount;
 
-          if (isSamplePack && amount > 0 && newQuantity > 1) {
+          if (["combo4", "combo5", "combo6"].includes(String(product?.slug || "").toLowerCase()) && amount > 0 && newQuantity > 1) {
             toast({ variant: "destructive", title: "Sample pack quantity limit", description: "For more sample packs contact Sattviva Naturals" });
             return 1;
           }
@@ -536,7 +536,7 @@ function ProductDetailPage() {
           return newQuantity;
         }
       );
-    }, [isSamplePack, toast]);
+    }, [product, toast]);
 
   // ==========================================
   // IMAGE NAVIGATION
