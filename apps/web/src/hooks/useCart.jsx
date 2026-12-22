@@ -6,6 +6,23 @@ const CartContext = createContext();
 
 const CART_STORAGE_KEY = 'e-commerce-cart';
 
+const getSamplePackCode = (product = {}) => {
+  const explicit = String(product.samplePackCode || "").toLowerCase();
+  if (["sample-combo-1", "sample-combo-2", "sample-combo-3"].includes(explicit)) return explicit;
+  const slug = String(product.slug || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const legacy = { combo4: "sample-combo-1", combo5: "sample-combo-2", combo6: "sample-combo-3" };
+  if (legacy[slug]) return legacy[slug];
+  const match = \`\${product.title || product.name || ""} \${product.slug || ""}\`.match(/(?:sample\s*)?combo\s*([123])\b/i);
+  return match ? \`sample-combo-\${match[1]}\` : null;
+};
+
+const SAMPLE_PACK_DELIVERY_FEES = {
+  "sample-combo-1": 100,
+  "sample-combo-2": 100,
+  "sample-combo-3": 150,
+};
+
+
 export const useCart = () => useContext(CartContext);
 
 export const CartProvider = ({ children }) => {
@@ -141,14 +158,13 @@ setCartItems(formattedItems);
         manage_inventory: false,
       };
       const variantId = (cartVariant.id || cartVariant._id).toString();
-      const sampleSlugs = ["combo4", "combo5", "combo6"];
-      const isSample = sampleSlugs.includes(String(product.slug || "").toLowerCase());
-      const hasSample = cartItems.some(item => sampleSlugs.includes(String(item.product?.slug || "").toLowerCase()));
-      const hasRegular = cartItems.some(item => !sampleSlugs.includes(String(item.product?.slug || "").toLowerCase()));
+      const sampleCode = getSamplePackCode(product);
+      const isSample = Boolean(sampleCode);
+      const existingSampleCodes = new Set(cartItems.map(item => getSamplePackCode(item.product)).filter(Boolean));
+      const hasSample = existingSampleCodes.size > 0;
+      const hasRegular = cartItems.some(item => !getSamplePackCode(item.product));
       if ((isSample && hasRegular) || (!isSample && hasSample)) throw new Error("Sample combos cannot be ordered with regular products. Please place a separate order.");
-      const existingSampleSlugs = new Set(cartItems.filter(item => sampleSlugs.includes(String(item.product?.slug || "").toLowerCase())).map(item => String(item.product.slug).toLowerCase()));
-      if (isSample && currentCartQuantity + Number(quantity) > 1) throw new Error("For more sample packs contact Sattviva Naturals");
-      if (isSample && !existingSampleSlugs.has(String(product.slug).toLowerCase()) && existingSampleSlugs.size >= 2) throw new Error("You can select only two different sample combos per order.");
+      if (isSample && !existingSampleCodes.has(sampleCode) && existingSampleCodes.size >= 2) throw new Error("You can select only two different sample combos per order.");
       const existingItem = cartItems.find(
           item =>
             (item.variant.id || item.variant._id).toString() ===
@@ -159,6 +175,10 @@ setCartItems(formattedItems);
         existingItem
           ? existingItem.quantity
           : 0;
+
+      if (isSample && currentCartQuantity + Number(quantity) > 1) {
+        throw new Error("For more sample packs contact Sattviva Naturals");
+      }
   
       if (
         cartVariant.manage_inventory &&
