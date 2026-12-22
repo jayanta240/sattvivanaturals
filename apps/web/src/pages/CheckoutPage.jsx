@@ -992,7 +992,7 @@ const CheckoutPage = () => {
   const handlePlaceOrder = async () => {
     if (isPlacingOrder) return;
     if (hasMixedSampleCart) { toast.error("Sample combos cannot be ordered with regular products. Please place a separate order."); return; }
-    if (checkoutItems.some(item => Object.prototype.hasOwnProperty.call(sampleDelivery, String(item.product?.slug || "").toLowerCase()) && Number(item.quantity) > 1)) { toast.error("Please contact for more sample packs"); return; }
+    if (checkoutItems.some(item => getSamplePackCode(item.product) && Number(item.quantity) > 1)) { toast.error("Please contact for more sample packs"); return; }
 
     const isShippingValid =
       validateAddress(
