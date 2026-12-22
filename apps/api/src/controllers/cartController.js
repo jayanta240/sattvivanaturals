@@ -3,6 +3,15 @@ import Cart from "../models/Cart.js";
 import Product from "../models/Product.js";
 import AbandonedCart from "../models/AbandonedCart.js";
 
+const SAMPLE_DELIVERY_FEES = { combo4: 100, combo5: 100, combo6: 150 };
+
+const getSampleComboKey = (product) => {
+  const slug = String(product?.slug || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (SAMPLE_DELIVERY_FEES[slug] !== undefined) return slug;
+  const match = String(product?.title || product?.name || "").match(/\\bcombo\\s*([456])\\b/i);
+  return match ? `combo${match[1]}` : null;
+};
+
 // =====================================================
 // ABANDONED CART TRACKING
 // =====================================================
@@ -130,14 +139,14 @@ export const addToCart = async (req, res) => {
       : Number(product.stock);
 
     const cart = await Cart.findOne({ user: req.user.userId }).populate("items.product");
-    const sampleSlugs = ["combo4", "combo5", "combo6"];
-    const isSample = sampleSlugs.includes(String(product.slug || "").toLowerCase());
-    const existingSampleSlugs = new Set((cart?.items || []).filter(item => item.product && sampleSlugs.includes(String(item.product.slug || "").toLowerCase())).map(item => String(item.product.slug).toLowerCase()));
+    const sampleKey = getSampleComboKey(product);
+    const isSample = Boolean(sampleKey);
+    const existingSampleSlugs = new Set((cart?.items || []).map((item) => getSampleComboKey(item.product)).filter(Boolean));
     const hasSample = existingSampleSlugs.size > 0;
-    const hasRegular = (cart?.items || []).some(item => item.product && !sampleSlugs.includes(String(item.product.slug || "").toLowerCase()));
+    const hasRegular = (cart?.items || []).some((item) => item.product && !getSampleComboKey(item.product));
     if ((isSample && hasRegular) || (!isSample && hasSample)) return res.status(400).json({ success: false, message: "Sample combos cannot be ordered with regular products. Please place a separate order." });
     if (isSample && itemQuantity > 1) return res.status(400).json({ success: false, message: "For more sample packs contact Sattviva Naturals" });
-    if (isSample && !existingSampleSlugs.has(String(product.slug).toLowerCase()) && existingSampleSlugs.size >= 2) return res.status(400).json({ success: false, message: "You can select only two different sample combos per order." });
+    if (isSample && !existingSampleSlugs.has(sampleKey) && existingSampleSlugs.size >= 2) return res.status(400).json({ success: false, message: "You can select only two different sample combos per order." });
 
     const existingItem = cart?.items.find((item) => {
       const sameProduct =
