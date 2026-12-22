@@ -99,11 +99,6 @@ const ShoppingCart = ({
 
             {/* CART ITEMS */}
             <div className="flex-1 min-h-0 p-4 md:p-6 overflow-y-auto space-y-4">
-              {cartItems.length > 0 && cartItems.some(isSampleItem) && (
-                <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-                  Sample packs are limited to one of each combo. For more sample packs contact Sattviva Naturals. You can select a maximum of two different sample combos per order.
-                </div>
-              )}
               {cartItems.length === 0 ? (
                 <div className="h-full flex flex-col items-center justify-center text-center px-6">
                   <ShoppingCartIcon
@@ -216,7 +211,6 @@ const ShoppingCart = ({
                               toast({ variant: "destructive", title: "Unable to update quantity", description: error.message });
                             }
                           }}
-                          disabled={isSampleItem(item)}
                           size="sm"
                           variant="ghost"
                           className="px-2 text-card-foreground hover:bg-muted"
