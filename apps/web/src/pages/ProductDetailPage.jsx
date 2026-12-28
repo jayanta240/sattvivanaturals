@@ -54,6 +54,7 @@ import {
 } from "lucide-react";
 
 import ReactGA from "react-ga4";
+import { trackMetaEvent } from "@/lib/metaPixel";
 
 const API =
   import.meta.env.VITE_API_URL ||
@@ -346,6 +347,15 @@ function ProductDetailPage() {
     fetchRelatedProducts();
     return () => controller.abort();
   }, []);
+
+  useEffect(() => {
+    if (!product?._id) return;
+    trackMetaEvent("ViewContent", {
+      content_ids: [String(product._id)],
+      content_type: "product",
+      value: Number(selectedVariant?.price ?? product.price ?? 0),
+    });
+  }, [product?._id, selectedVariant?._id]);
 
   // ==========================================
   // FETCH REVIEWS
