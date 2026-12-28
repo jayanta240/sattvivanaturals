@@ -21,6 +21,7 @@ import reviewUploadRoutes from "./routes/reviewUploadRoutes.js";
 import bannerRoutes from "./routes/bannerRoutes.js";
 import guestReviewRoutes from "./routes/guestReviewRoutes.js";
 import abandonedCartRoutes from "./routes/abandonedCartRoutes.js";
+import metaEventRoutes from "./routes/metaEventRoutes.js";
 import labReportRoutes from "./routes/labReportRoutes.js";
 
 const app = express();
@@ -58,6 +59,7 @@ app.use("/api/review-upload", reviewUploadRoutes);
 app.use("/api/banners", bannerRoutes);
 app.use("/api/guest-reviews", guestReviewRoutes);
 app.use("/api/abandoned-carts", abandonedCartRoutes);
+app.use("/api/meta-events", metaEventRoutes);
 app.use("/api/lab-reports", labReportRoutes);
 
 app.get("/", (req, res) => {
