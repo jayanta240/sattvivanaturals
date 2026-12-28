@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
+import { trackMetaEvent } from '@/lib/metaPixel';
 const API = import.meta.env.VITE_API_URL;
 
 
@@ -228,6 +229,13 @@ setCartItems(formattedItems);
           ];
         });
   
+        trackMetaEvent("AddToCart", {
+          content_ids: [String(productId)],
+          content_type: "product",
+          value: Number(cartVariant.price || product?.price || 0) * Number(quantity || 1),
+          num_items: Number(quantity || 1),
+        });
+
         return;
       }
   
@@ -286,6 +294,13 @@ setCartItems(formattedItems);
         if (!response.ok) {
           throw new Error(data.message || "Failed to add product to cart");
         }
+
+        trackMetaEvent("AddToCart", {
+          content_ids: [String(productId)],
+          content_type: "product",
+          value: Number(cartVariant.price || product?.price || 0) * Number(quantity || 1),
+          num_items: Number(quantity || 1),
+        });
       } catch (error) {
         setCartItems(previousItems);
         throw error;
