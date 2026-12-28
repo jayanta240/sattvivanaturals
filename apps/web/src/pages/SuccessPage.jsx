@@ -6,6 +6,7 @@ import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { useCart } from '@/hooks/useCart';
 import { useLocation } from "react-router-dom";
+import { trackMetaEvent } from '@/lib/metaPixel';
 
 const API = import.meta.env.VITE_API_URL;
 
@@ -21,6 +22,28 @@ const [order, setOrder] = useState(initialOrder);
   useEffect(() => {
     clearCart();
   }, [clearCart]);
+
+  useEffect(() => {
+    if (!order?._id || !order?.orderId) return;
+    const purchaseKey = `meta-purchase-${order._id}`;
+    if (localStorage.getItem(purchaseKey)) return;
+
+    const eventId = trackMetaEvent("Purchase", {
+      content_ids: (order.items || []).map((item) =>
+        String(item.product?._id || item.product || "")
+      ).filter(Boolean),
+      content_type: "product",
+      value: Number(order.totalAmount || 0),
+      num_items: (order.items || []).reduce((sum, item) => sum + Number(item.quantity || 1), 0),
+    }, {
+      email: order.shippingAddress?.email || "",
+      phone: order.shippingAddress?.phone || "",
+      firstName: order.shippingAddress?.fullName?.split(" ")?.[0] || "",
+      lastName: order.shippingAddress?.fullName?.split(" ")?.slice(1).join(" ") || "",
+    });
+
+    if (eventId) localStorage.setItem(purchaseKey, eventId);
+  }, [order?._id, order?.orderId]);
 
   // The Shiprocket order/shipment IDs are created in the background
   // right after checkout responds (see createOrder / createBuyNowOrder
