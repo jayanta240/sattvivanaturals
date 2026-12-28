@@ -355,7 +355,7 @@ function ProductDetailPage() {
       content_type: "product",
       value: Number(selectedVariant?.price ?? product.price ?? 0),
     });
-  }, [product?._id, selectedVariant?._id]);
+  }, [product?._id]);
 
   // ==========================================
   // FETCH REVIEWS
