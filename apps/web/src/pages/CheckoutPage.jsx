@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import { trackMetaEvent } from "@/lib/metaPixel";
 import { useCart } from "@/hooks/useCart";
 import { useLocation, useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
@@ -410,6 +411,19 @@ const CheckoutPage = () => {
     },
     0
   );
+
+  const hasTrackedInitiateCheckout = useRef(false);
+
+  useEffect(() => {
+    if (hasTrackedInitiateCheckout.current || checkoutItems.length === 0) return;
+    hasTrackedInitiateCheckout.current = true;
+    trackMetaEvent("InitiateCheckout", {
+      content_ids: checkoutItems.map((item) => String(item.product?._id || item.product?.id || "")).filter(Boolean),
+      content_type: "product",
+      value: Number(subtotal || 0),
+      num_items: checkoutItems.reduce((sum, item) => sum + Number(item.quantity || 1), 0),
+    });
+  }, [checkoutItems.length]);
 
   // =====================================================
   // FETCH PROFILE
