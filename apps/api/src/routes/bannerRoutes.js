@@ -11,6 +11,7 @@ import {
 
 import authMiddleware from "../middleware/authMiddleware.js";
 import adminMiddleware from "../middleware/adminMiddleware.js";
+import { auditAdminAction } from "../utils/auditLogger.js";
 
 const router = express.Router();
 
@@ -40,6 +41,7 @@ router.post(
   "/",
   authMiddleware,
   adminMiddleware,
+  auditAdminAction("banner.created", "banner"),
   createBanner
 );
 
@@ -48,6 +50,7 @@ router.put(
   "/:id",
   authMiddleware,
   adminMiddleware,
+  auditAdminAction("banner.updated", "banner"),
   updateBanner
 );
 
@@ -56,6 +59,7 @@ router.delete(
   "/:id",
   authMiddleware,
   adminMiddleware,
+  auditAdminAction("banner.deleted", "banner"),
   deleteBanner
 );
 
@@ -64,6 +68,7 @@ router.patch(
   "/:id/toggle",
   authMiddleware,
   adminMiddleware,
+  auditAdminAction("banner.status_changed", "banner"),
   toggleBannerStatus
 );
 
