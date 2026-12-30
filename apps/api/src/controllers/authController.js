@@ -177,6 +177,7 @@ export const login = async (req, res) => {
 
     const user = await User.findOne({ email });
 if (!user) {
+  void recordAuditEvent({ action: "auth.login_failed", category: "authentication", status: "failure", actorEmail: String(email || "").trim().toLowerCase(), method: req.method, path: req.originalUrl, statusCode: 404, ipAddress: req.ip || "", userAgent: String(req.get("user-agent") || "").slice(0, 300), details: { reason: "account_not_found" } });
   return res.status(404).json({
     success: false,
     field: "email",
@@ -184,7 +185,7 @@ if (!user) {
   });
 }
     if (!user.isVerified) {
-
+      void recordAuditEvent({ action: "auth.login_failed", category: "authentication", status: "failure", actorId: String(user._id), actorEmail: user.email || "", actorRole: user.role || "user", method: req.method, path: req.originalUrl, statusCode: 400, ipAddress: req.ip || "", userAgent: String(req.get("user-agent") || "").slice(0, 300), details: { reason: "email_not_verified" } });
       return res.status(400).json({
     success: false,
     message:
@@ -199,7 +200,7 @@ if (!user) {
 );
 
 if (!isMatch) {
-
+      void recordAuditEvent({ action: "auth.login_failed", category: "authentication", status: "failure", actorId: String(user._id), actorEmail: user.email || "", actorRole: user.role || "user", method: req.method, path: req.originalUrl, statusCode: 401, ipAddress: req.ip || "", userAgent: String(req.get("user-agent") || "").slice(0, 300), details: { reason: "incorrect_password" } });
       return res.status(401).json({
     success: false,
     field: "password",
@@ -217,6 +218,8 @@ if (!isMatch) {
         expiresIn: "7d",
       }
     );
+
+    void recordAuditEvent({ action: "auth.login_succeeded", category: "authentication", status: "success", actorId: String(user._id), actorName: user.name || "", actorEmail: user.email || "", actorRole: user.role || "user", method: req.method, path: req.originalUrl, statusCode: 200, ipAddress: req.ip || "", userAgent: String(req.get("user-agent") || "").slice(0, 300) });
 
     res.status(200).json({
       success: true,
