@@ -298,4 +298,17 @@ const orderSchema = new mongoose.Schema(
   }
 );
 
+// Online orders may only be persisted as Paid when both Razorpay identifiers exist.
+// This protects all Mongoose create/save paths without changing COD behaviour.
+orderSchema.pre("validate", function (next) {
+  if (
+    this.paymentMethod === "ONLINE" &&
+    this.paymentStatus === "Paid" &&
+    (!this.razorpayOrderId || !this.razorpayPaymentId)
+  ) {
+    return next(new Error("Online orders cannot be marked Paid without Razorpay payment identifiers"));
+  }
+  next();
+});
+
 export default mongoose.model("Order", orderSchema);

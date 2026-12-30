@@ -35,6 +35,12 @@ export const createShiprocketOrder = async (
   user
 ) => {
   try {
+    // Never create a prepaid shipment unless the persisted order has verified payment.
+    // COD orders retain their existing fulfilment path.
+    if (order?.paymentMethod === "ONLINE" && order?.paymentStatus !== "Paid") {
+      throw new Error("Shiprocket dispatch blocked: online payment is not verified as Paid");
+    }
+
     console.log("CREATING SHIPROCKET ORDER");
 
     const token = await getShiprocketToken();
