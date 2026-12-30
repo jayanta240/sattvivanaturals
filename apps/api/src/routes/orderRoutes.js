@@ -32,6 +32,7 @@ const router = express.Router();
 router.post(
   "/",
   optionalAuthMiddleware,
+  auditAdminAction("order.created", "order"),
   createOrder
 );
 
@@ -41,6 +42,7 @@ router.post(
   "/:id/send-review",
   authMiddleware,
   adminMiddleware,
+  auditAdminAction("order.review_email_sent", "order"),
   sendReviewEmailManually
 );
 
@@ -57,12 +59,14 @@ router.put("/:id/tracking", authMiddleware, adminMiddleware, auditAdminAction("o
 router.post(
   "/create-razorpay-order",
   optionalAuthMiddleware,
+  auditAdminAction("payment.checkout_started", "payment"),
   createRazorpayOrder
 );
 
 router.put(
     "/:id/cancel",
     authMiddleware,
+    auditAdminAction("order.cancelled", "order"),
     cancelOrder
   );
 
@@ -70,18 +74,21 @@ router.put(
   router.post(
     "/buy-now",
     optionalAuthMiddleware,
+    auditAdminAction("order.buy_now_created", "order"),
     createBuyNowOrder
   );
 
   router.put(
     "/:id/return",
     authMiddleware,
+    auditAdminAction("order.return_requested", "order"),
     returnOrder
   );
   
   router.put(
     "/:id/replace",
     authMiddleware,
+    auditAdminAction("order.replacement_requested", "order"),
     replaceOrder
   );
 
