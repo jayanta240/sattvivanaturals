@@ -2,6 +2,7 @@ import User from "../models/User.js";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import sendEmail from "../utils/sendEmail.js";
+import { recordAuditEvent } from "../utils/auditLogger.js";
 
 export const register = async (req, res) => {
   try {
@@ -175,16 +176,7 @@ export const login = async (req, res) => {
     const { email, password } = req.body;
 
     const user = await User.findOne({ email });
-    console.log("LOGIN EMAIL:", email);
-console.log("USER FOUND:", user);
-
-if (user) {
-  console.log("DB PASSWORD:", user.password);
-}
-
-console.log("ENTERED PASSWORD:", password);
-
-    if (!user) {
+if (!user) {
   return res.status(404).json({
     success: false,
     field: "email",
@@ -193,8 +185,7 @@ console.log("ENTERED PASSWORD:", password);
 }
     if (!user.isVerified) {
 
-      console.log("EMAIL NOT FOUND");
-  return res.status(400).json({
+      return res.status(400).json({
     success: false,
     message:
       "Please verify your email first",
@@ -207,12 +198,9 @@ console.log("ENTERED PASSWORD:", password);
   user.password
 );
 
-console.log("PASSWORD MATCH:", isMatch);
+if (!isMatch) {
 
-    if (!isMatch) {
-
-      console.log("PASSWORD WRONG");
-  return res.status(401).json({
+      return res.status(401).json({
     success: false,
     field: "password",
     message: "Incorrect password. Please try again.",
