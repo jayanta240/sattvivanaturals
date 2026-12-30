@@ -5,6 +5,7 @@ import cloudinary from "../config/cloudinary.js";
 
 import authMiddleware from "../middleware/authMiddleware.js";
 import adminMiddleware from "../middleware/adminMiddleware.js";
+import { auditAdminAction } from "../utils/auditLogger.js";
 
 const router = express.Router();
 
@@ -59,6 +60,7 @@ router.post(
   "/",
   authMiddleware,
   adminMiddleware,
+  auditAdminAction("product.image_uploaded", "media"),
   upload.single("image"),
 
   async (req, res) => {
@@ -104,6 +106,7 @@ router.post(
   "/banner",
   authMiddleware,
   adminMiddleware,
+  auditAdminAction("banner.image_uploaded", "media"),
   upload.single("image"),
 
   async (req, res) => {
@@ -151,6 +154,7 @@ router.post(
   "/lab-report",
   authMiddleware,
   adminMiddleware,
+  auditAdminAction("lab_report.uploaded", "media"),
   upload.single("pdf"),
 
   async (req, res) => {
