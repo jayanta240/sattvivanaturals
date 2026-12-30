@@ -246,12 +246,6 @@ export const verifyOtp = async (req, res) => {
 
     const user = await User.findOne({ email });
 
-    console.log("DB OTP:", user.otp);
-console.log("Entered OTP:", otp);
-console.log("DB OTP type:", typeof user.otp);
-console.log("Entered OTP type:", typeof otp);
-console.log("OTP Expiry:", user.otpExpiry);
-console.log("Current Time:", Date.now());
 
     if (!user) {
       return res.status(404).json({
@@ -409,7 +403,6 @@ export const forgotPassword = async (req, res) => {
   
 
     console.log(user);
-console.log(user.name);
 
    await sendEmail(
   email,
@@ -455,12 +448,6 @@ export const resetPassword = async (req, res) => {
 
     const user = await User.findOne({ email });
 
-    console.log("DB OTP:", user.otp);
-console.log("Entered OTP:", otp);
-console.log("DB OTP type:", typeof user.otp);
-console.log("Entered OTP type:", typeof otp);
-console.log("OTP Expiry:", user.otpExpiry);
-console.log("Current Time:", Date.now());
 
     if (!user) {
       return res.status(404).json({
