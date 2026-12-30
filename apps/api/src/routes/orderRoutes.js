@@ -21,6 +21,7 @@ import authMiddleware, {
 } from "../middleware/authMiddleware.js";
 
 import adminMiddleware from "../middleware/adminMiddleware.js";
+import { auditAdminAction } from "../utils/auditLogger.js";
 
 
 
@@ -49,9 +50,9 @@ router.get("/", authMiddleware, adminMiddleware, getAllOrders);
 // which are created in the background after the order response.
 router.get("/:id", optionalAuthMiddleware, getOrderById);
 
-router.put("/:id/status", authMiddleware, adminMiddleware, updateOrderStatus);
+router.put("/:id/status", authMiddleware, adminMiddleware, auditAdminAction("order.status_updated", "order"), updateOrderStatus);
 
-router.put("/:id/tracking", authMiddleware, adminMiddleware, updateTrackingNumber);
+router.put("/:id/tracking", authMiddleware, adminMiddleware, auditAdminAction("order.tracking_updated", "order"), updateTrackingNumber);
 
 router.post(
   "/create-razorpay-order",
